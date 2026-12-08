@@ -38,7 +38,7 @@
 
 - [x] 7.1 README: run instructions, OpenSpec workflow, data/privacy note. Verify: fresh-clone run per README.
 - [x] 7.2 Run the full test suite and `openspec validate --strict`. Verify: both pass.
-- [ ] 7.3 Initial commit on `main`; remote connected when the user supplies a repository. Verify: `git log` shows the commit.
+- [x] 7.3 Initial commit on `main`; remote connected when the user supplies a repository. Verify: `git log` shows the commit.
 
 ## Workflow follow-up
 

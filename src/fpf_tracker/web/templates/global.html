@@ -7,8 +7,9 @@
 {% if not g.players %}<div class="empty">Sem dados. <a href="/clubs/{{ club.id }}/upload">Carregue fichas de jogo</a>.</div>{% else %}
 <p class="lede">Uma linha por jogador verificado, somando todos os escalões. Os jogadores que aparecem em mais de uma competição estão assinalados.</p>
 <div class="table-wrap">
-<table data-sortable>
+<table class="ranked" data-sortable>
 <thead><tr>
+  <th class="rank" scope="col" aria-label="Posição por minutos">#</th>
   <th class="name sort l">Jogador</th><th class="sort">Competições</th>
   {% for lg in g.leagues %}<th class="sort" title="{{ lg }}">Min.<br>{{ lg }}</th>{% endfor %}
   <th class="sort">Minutos (total)</th><th class="sort">Golos</th><th class="sort">Amarelos</th><th class="sort">Jogos c/ minutos</th><th class="sort">Convocatórias</th>
@@ -16,6 +17,7 @@
 <tbody>
 {% for p in g.players %}
 <tr>
+  <td class="rank num">{{ loop.index }}</td>
   <td class="name" data-v="{{ p.name }}">{{ p.name }}</td>
   <td class="c" data-v="{{ p.leagues|length }}">{{ p.leagues|length }}{% if p.multi_league %} <span class="ml" title="{{ p.leagues|join(' · ') }}">multi</span>{% endif %}</td>
   {% for lg in g.leagues %}<td class="num" data-v="{{ p.minutes_by_league[lg] }}">{{ p.minutes_by_league[lg] }}</td>{% endfor %}

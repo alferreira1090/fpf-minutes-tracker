@@ -13,8 +13,9 @@
   <span><span class="none">—</span> não convocado</span>
 </div>
 <div class="table-wrap">
-<table data-sortable>
+<table class="ranked" data-sortable>
 <thead><tr>
+  <th class="rank" scope="col" aria-label="Posição por minutos">#</th>
   <th class="name sort l">Jogador</th>
   {% for m in t.matches %}<th title="{{ m.opponent }} · {{ m.date|dmy }} · {{ m.duration }} min"><a href="/matches/{{ m.id }}">vs {{ m.opponent }}<br><span class="mono small">{{ m.date|dmy }}</span></a></th>{% endfor %}
   <th class="sort">Minutos</th><th class="sort">% min. possíveis</th><th class="sort">Golos</th><th class="sort">Amarelos</th><th class="sort">Jogos c/ minutos</th><th class="sort">Convocatórias</th>
@@ -22,6 +23,7 @@
 <tbody>
 {% for p in t.players %}
 <tr>
+  <td class="rank num">{{ loop.index }}</td>
   <td class="name" data-v="{{ p.name }}">{{ p.name }}</td>
   {% for m in t.matches %}
     {% set c = p.cells.get(m.id) %}

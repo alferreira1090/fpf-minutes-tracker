@@ -47,8 +47,12 @@ th.sort{cursor:pointer} th.sort:hover{color:var(--teal)}
 tbody tr:nth-child(even){background:rgba(22,41,74,.35)}
 td.num,td.c{text-align:center}
 td.name,th.name{position:sticky;left:0;background:var(--navy-2);text-align:left;z-index:1;min-width:210px}
-thead th.name{background:var(--navy-3);z-index:3}
-tbody tr:nth-child(even) td.name{background:#13233d}
+.ranked{--rank-width:3.5rem}
+.ranked .rank{position:sticky;left:0;width:var(--rank-width);min-width:var(--rank-width);max-width:var(--rank-width)}
+.ranked .name{left:var(--rank-width)}
+td.rank{background:var(--navy-2);z-index:1}
+thead th.name,thead th.rank{background:var(--navy-3);z-index:3}
+tbody tr:nth-child(even) td.name,tbody tr:nth-child(even) td.rank{background:#13233d}
 .cell{display:block;border-radius:5px;padding:.2rem .35rem;min-width:3.2rem}
 .none{color:#4b6285}
 .tag{display:inline-block;font-family:var(--mono);font-size:.68rem;padding:.05rem .4rem;border-radius:4px;border:1px solid var(--line);color:var(--muted)}

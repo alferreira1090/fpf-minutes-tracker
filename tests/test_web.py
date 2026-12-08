@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from lxml import html
 
 from fpf_tracker.web.app import create_app
 from tests.fpf_fixture import build_page, scenario_basic
@@ -41,6 +42,33 @@ def test_upload_league_global_and_match_pages_render(client):
     assert "Reconciliado" in m and "1023" in m
     assert client.get(f"/clubs/{cid}/matches").status_code == 200
     assert client.get(f"/clubs/{cid}/identity").status_code == 200
+
+
+def test_player_tables_rank_by_minutes_in_each_scope(client):
+    cid = make_club(client)
+    assert "Importado" in upload(client, cid, scenario_basic(), league="Sub-16").text
+    other_league = build_page(
+        home="Outro Clube", away="Beta FC", match_id="900002",
+        home_starters=[(str(i), f"Casa {i:02}", 100 + i) for i in range(1, 12)],
+        away_starters=[("15", "Beta Quinze", 2015),
+                       *((str(i), f"Estreante {i:02}", 3000 + i) for i in range(1, 11))],
+    )
+    assert "Importado" in upload(client, cid, other_league, league="Sub-15").text
+
+    def ranked_players(path):
+        response = client.get(f"/clubs/{cid}/{path}")
+        assert response.status_code == 200
+        table = html.fromstring(response.content).xpath("//table[@data-sortable]")[0]
+        assert table.xpath("./thead/tr/th[position() <= 2]/text()") == ["#", "Jogador"]
+        rows = [(int(tr[0].text_content()), tr[1].text_content()) for tr in table.xpath("./tbody/tr")]
+        assert [rank for rank, _ in rows] == list(range(1, len(rows) + 1))
+        return rows
+
+    sub16 = ranked_players("league?name=Sub-16")
+    assert sub16[:2] == [(1, "Beta Cinco"), (2, "Beta Dois")]  # both played 93 minutes
+    assert (9, "Beta Quinze") in sub16
+    assert ranked_players("league?name=Sub-15")[0] == (1, "Beta Quinze")
+    assert ranked_players("global")[0] == (1, "Beta Quinze")  # 65 + 93 minutes
 
 
 def test_api_matches_pages(client):
