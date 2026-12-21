@@ -11,6 +11,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 from fpf_tracker.services.ingest import IngestService  # noqa: E402
 from fpf_tracker.storage.db import Database  # noqa: E402
+from fpf_tracker.storage.sources import DirectoryReportStore  # noqa: E402
 from tests.fpf_fixture import build_page  # noqa: E402
 
 POOL = [f"Jogador {n}" for n in ["Almeida", "Barros", "Cardoso", "Dias", "Esteves", "Faria", "Gomes", "Henriques", "Inácio",
@@ -65,7 +66,7 @@ def make_match(rng, idx, date, league, opponent, pool, nominal=90, s1=0, s2=3):
 def main():
     data = Path(sys.argv[1] if len(sys.argv) > 1 else "data-demo")
     db = Database(data / "fpf.sqlite3")
-    sv = IngestService(db, data / "uploads")
+    sv = IngestService(db, DirectoryReportStore(data / "uploads"))
     cid = db.get_or_create_club("Beta FC")
     rng = random.Random(7)
     plan = [("Sub-15", "Clube A", "2026-09-20", 86), ("Sub-15", "Clube B", "2026-09-27", 90), ("Sub-15", "Clube C", "2026-10-04", 84),

@@ -6,9 +6,9 @@ indicators. It is the web version of the Excel tracker produced by the `fpf-play
 the same rules (stoppage time, half-time substitutions, dismissals, per-match duration corrections, call-up evidence
 for unused substitutes, pooled indicators).
 
-> **Personal data warning.** Match pages and the database contain names of minors. `data/` is git-ignored, the server
-> binds to `127.0.0.1` by default and there is **no authentication yet**. Do not expose it to a network before the
-> authentication change is done (see `openspec/`).
+> **Personal data warning.** Match pages and the database contain names of minors. Keep local data out of Git and
+> deployment uploads. The local server binds to `127.0.0.1` without authentication; do not expose it to a network.
+> Hosted access depends on Vercel Authentication protecting **all** deployment URLs.
 
 ## Run
 
@@ -24,6 +24,71 @@ fpf-tracker                      # http://127.0.0.1:8000  (API docs: /api/docs)
 
 Environment: `FPF_DATA_DIR` (default `data`), `FPF_HOST` (default `127.0.0.1`), `FPF_PORT` (default `8000`).
 Try it without real data: `python scripts/seed_demo.py data-demo && FPF_DATA_DIR=data-demo fpf-tracker`.
+
+## Private Vercel runbook
+
+### Before any deployment
+
+1. With the owner, select or create the intended Vercel project **without deploying**. Keep automatic Git deployments
+   disconnected until protection and both environments are configured. Get the owner's approval before creating any
+   paid resource. If the project cannot protect production domains, do not deploy.
+2. In **Settings → Deployment Protection**, enable **Vercel Authentication → All Deployments**. **Standard Protection
+   leaves production domains public.** Use a project scope in which only the owner has access. Verify there are no
+   other access grants, exception domains, share links, or automation bypasses. The app does not authenticate users
+   itself. Do not rely on obscurity, application origin checks, or an unpublished alias for access control.
+3. Provision separate private Postgres databases: empty production and synthetic-only preview. Do not copy local
+   SQLite, reports, clubs, or identities. In each database, create a runtime role distinct from the migration role.
+   Migrate each database from a trusted local shell with the `fpf-tracker-migrate` command (from the installed Python
+   package). In that shell only, set `FPF_MIGRATION_DATABASE_URL` to the migration role's database URL and
+   `FPF_DATABASE_RUNTIME_ROLE` to the pre-created runtime role's name. Migrations grant that role the app's data and
+   sequence access, not schema ownership or DDL rights. Clear these variables after migration; never set the migration
+   credential in Vercel. Verify the migration completed against the intended database before releasing.
+4. Configure the following environment variables separately for **Production** and **Preview**. The first Vercel
+   deployment can be production even without `--prod`, so production must already be protected, migrated and empty.
+
+   | Variable | Value |
+   | --- | --- |
+   | `FPF_DATABASE_URL` | The environment's **runtime** `postgresql://` URL, stored as a secret. Use the provider's pooled endpoint with TLS enabled. Preview and production must have different database credentials and storage. |
+   | `FPF_ALLOWED_ORIGINS` | A comma-separated list of exact HTTPS origins for that environment's stable branch or custom domains. No wildcard, port, path, or trailing slash. Omit it if you only use the generated deployment URL. |
+   | `VERCEL_URL` | Enable Vercel's system environment variables to supply the current deployment hostname automatically. This authorizes only that exact generated URL. Set `FPF_ALLOWED_ORIGINS` if system variables are disabled or you also use stable aliases. |
+
+   A mutation needs an approved `Origin` matching the actual destination host; cross-origin writes, including between
+   approved aliases, are denied. Use the approved alias or generated URL directly. Missing hosted configuration stops
+   startup; `FPF_DATA_DIR` cannot select SQLite for the hosted entrypoint. The local `fpf-tracker` command is unchanged.
+   Hosted API clients can use `/api/openapi.json`; hosted Swagger and Redoc pages are disabled to avoid third-party scripts.
+
+### Release and verify with synthetic data only
+
+1. Link the CLI to the verified project (or enable Git deployments) only after the pre-deployment checks. Use the FastAPI
+   preset and repository root. The CLI upload allowlist ships the app and package metadata only; never commit reports,
+   databases, credentials, or `.vercel/` link metadata. If the first deployment is classified as production, keep it
+   empty and create a separate preview for synthetic testing. Do not promote a preview deployment to production.
+2. As the owner, verify preview dashboard and JSON reads, multi-file upload with invented players, side confirmation,
+   and setting and clearing a duration correction after a redeploy. Check that data responses have
+   `Cache-Control: private, no-store` and that the app page makes no third-party font or script requests.
+3. In a separate signed-out session and with an ungranted account, try the preview, production domain and generated
+   aliases. Check HTML dashboards, JSON such as `/api/clubs`, and state-changing routes. For a test POST, include the
+   target's `Origin` so the absence of authentication, not an origin error, is what blocks access. Expect a Vercel
+   authentication gate and no data or writes; confirm the club list is unchanged afterwards. As the owner, verify
+   production shows its empty state, with no synthetic preview records. Do not use real reports until these checks
+   pass. If any URL fails the protection check, block access and fix protection before continuing.
+4. Record the verified project scope, protection mode, checked URLs, and known-good protected production deployment
+   without including secrets or report contents. To roll back, keep protection enabled and select the known-good
+   **production** deployment with a compatible database schema. Do not restore or delete the database. If there is no
+   compatible protected release, disable access until one is available. Recheck signed-out access after rollback.
+
+The `fpf-minutes-tracker` Vercel project in `alflol-2806s-projects` uses **Vercel Authentication → All Deployments**,
+with one workspace owner, no configured bypass, and the optional Vercel Toolbar disabled. Production and preview
+use separate projects in the owner's Neon organization, connected through environment-scoped runtime credentials,
+not through Marketplace. Both databases were migrated before release.
+
+The owner verified [production](https://fpf-minutes-tracker.vercel.app) remained empty after two synthetic imports
+in [preview](https://fpf-minutes-tracker-e6e0g32cv-alflol-2806s-projects.vercel.app). The preview correction persisted
+across redeploy and could be cleared; the dashboard and JSON stayed private. Signed-out HTML, JSON, club creation
+and correction requests redirected to Vercel sign-in on both environments and their generated URLs, including the
+[team-scoped production alias](https://fpf-minutes-tracker-alflol-2806s-projects.vercel.app). The known-good
+production rollback target is `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T`
+([deployment URL](https://fpf-minutes-tracker-agm2tgisw-alflol-2806s-projects.vercel.app)).
 
 ## Test
 
@@ -56,7 +121,7 @@ The first change is `add-fpf-match-ingestion-and-dashboard`.
 ```
 src/fpf_tracker/
   domain/     pure logic: parser.py, minutes.py, identity.py, metrics.py   (no I/O, heavily tested)
-  storage/    SQLite schema and queries
+  storage/    SQLite and Postgres storage and migrations
   services/   ingest orchestration (parse -> compute -> identity -> store)
   web/        FastAPI app, pt-PT templates, static assets
 tests/        unit, service and web tests
@@ -65,7 +130,6 @@ scripts/      seed_demo.py (synthetic demo data)
 
 ## Known limits (v0.1)
 
-- No authentication or roles; localhost only. No Excel export. Identity merges cannot be edited by hand yet.
+- No app-managed accounts or roles. No Excel export. Identity merges cannot be edited by hand yet.
 - The FPF player id taken from the lineup photo URL is assumed stable across matches; the *Identidades* page lists every
   merge made by name only, and every homonym, so this can be checked against real data.
-- Fonts are loaded from Google Fonts; self-host them before any hosted deployment.

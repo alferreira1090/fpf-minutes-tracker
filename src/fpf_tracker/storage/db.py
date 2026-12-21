@@ -1,14 +1,18 @@
-"""SQLite storage. Facts only (matches, participation rows); totals are derived at read time."""
+"""Match fact storage and the local SQLite backend."""
 from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Protocol
 
+from ..domain.identity import KnownPlayer, resolve_player
 from ..domain.metrics import MatchInfo, Row
-from ..domain.models import norm
+from ..domain.minutes import MatchComputation
+from ..domain.models import ParsedMatch, norm
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS clubs(
@@ -46,7 +50,15 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class SQLConnection(Protocol):
+    def execute(self, query: str, params: Sequence[Any] = (), /) -> Any: ...
+
+
 class Database:
+    _club_name_match = "name = ? COLLATE NOCASE"
+    _league_aggregate = "GROUP_CONCAT(DISTINCT m.league)"
+    _shirt_order = "CAST(p.number AS INTEGER)"
+
     def __init__(self, path: str | Path):
         self.path = str(path)
         if self.path != ":memory:":
@@ -59,7 +71,7 @@ class Database:
             c.executescript(SCHEMA)
 
     @contextmanager
-    def connect(self):
+    def connect(self) -> Iterator[SQLConnection]:
         conn = self._keep or sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
@@ -70,26 +82,36 @@ class Database:
             if self._keep is None:
                 conn.close()
 
+    @contextmanager
+    def match_write(self, club_id: int, connection=None):
+        with (self.connect() if connection is None else nullcontext(connection)) as c:
+            self._lock_club(c, club_id)
+            yield c
+
+    def _lock_club(self, c, club_id: int) -> None:
+        c.execute("BEGIN IMMEDIATE")
+
     # ---- clubs -----------------------------------------------------------------------------
     def get_or_create_club(self, name: str) -> int:
         name = " ".join(name.split())
+        query = f"SELECT id FROM clubs WHERE {self._club_name_match}"
         with self.connect() as c:
-            row = c.execute("SELECT id FROM clubs WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
-            if row:
-                return row["id"]
-            cur = c.execute("INSERT INTO clubs(name, created_at) VALUES (?, ?)", (name, now()))
-            return cur.lastrowid
+            row = c.execute(query, (name,)).fetchone()
+            if row is None:
+                row = c.execute("""INSERT INTO clubs(name, created_at) VALUES (?, ?)
+                                   ON CONFLICT DO NOTHING RETURNING id""", (name, now())).fetchone()
+                if row is None:
+                    row = c.execute(query, (name,)).fetchone()
+            return row["id"]
 
-    def club_names(self, club_id: int) -> set[str]:
-        with self.connect() as c:
-            name = c.execute("SELECT name FROM clubs WHERE id = ?", (club_id,)).fetchone()
-            aliases = c.execute("SELECT alias_norm FROM club_aliases WHERE club_id = ?", (club_id,)).fetchall()
+    def club_names(self, club_id: int, c) -> set[str]:
+        name = c.execute("SELECT name FROM clubs WHERE id = ?", (club_id,)).fetchone()
+        aliases = c.execute("SELECT alias_norm FROM club_aliases WHERE club_id = ?", (club_id,)).fetchall()
         return ({norm(name["name"])} if name else set()) | {a["alias_norm"] for a in aliases}
 
-    def add_alias(self, club_id: int, alias: str) -> None:
-        with self.connect() as c:
-            c.execute("INSERT OR IGNORE INTO club_aliases(club_id, alias, alias_norm) VALUES (?,?,?)",
-                      (club_id, alias, norm(alias)))
+    def add_alias(self, c, club_id: int, alias: str) -> None:
+        c.execute("""INSERT INTO club_aliases(club_id, alias, alias_norm) VALUES (?,?,?)
+                     ON CONFLICT(club_id, alias_norm) DO NOTHING""", (club_id, alias, norm(alias)))
 
     def clubs(self) -> list[dict]:
         with self.connect() as c:
@@ -105,19 +127,23 @@ class Database:
         return dict(r) if r else None
 
     # ---- matches ---------------------------------------------------------------------------
-    def find_match(self, club_id: int, fpf_match_id: str | None, competition: str, date: str,
+    def find_match(self, c, club_id: int, fpf_match_id: str | None, competition: str, date: str,
                    home: str, away: str) -> dict | None:
-        with self.connect() as c:
-            if fpf_match_id:
-                r = c.execute("SELECT * FROM matches WHERE club_id=? AND fpf_match_id=?", (club_id, fpf_match_id)).fetchone()
-                if r:
-                    return dict(r)
-            r = c.execute("""SELECT * FROM matches WHERE club_id=? AND competition=? AND match_date=?
-                             AND home=? AND away=?""", (club_id, competition, date, home, away)).fetchone()
+        if fpf_match_id:
+            r = c.execute("SELECT * FROM matches WHERE club_id=? AND fpf_match_id=?", (club_id, fpf_match_id)).fetchone()
+            if r:
+                return dict(r)
+        r = c.execute("""SELECT * FROM matches WHERE club_id=? AND competition=? AND match_date=?
+                         AND home=? AND away=?""", (club_id, competition, date, home, away)).fetchone()
         return dict(r) if r else None
 
-    def match(self, match_id: int) -> dict | None:
+    def match_club(self, match_id: int) -> int | None:
         with self.connect() as c:
+            row = c.execute("SELECT club_id FROM matches WHERE id = ?", (match_id,)).fetchone()
+        return row["club_id"] if row else None
+
+    def match(self, match_id: int, connection=None) -> dict | None:
+        with (self.connect() if connection is None else nullcontext(connection)) as c:
             r = c.execute("SELECT * FROM matches WHERE id = ?", (match_id,)).fetchone()
         if not r:
             return None
@@ -125,6 +151,61 @@ class Database:
         d["warnings"] = json.loads(d.pop("warnings_json"))
         d["override"] = json.loads(d["override_json"]) if d["override_json"] else None
         return d
+
+    def write_match(self, c, club_id: int, parsed: ParsedMatch, comp: MatchComputation, sha: str,
+                    reference: str, league: str, override: dict | None, existing_id: int | None) -> int:
+        vals = (
+            club_id, parsed.fpf_match_id, parsed.competition, league, parsed.date, parsed.home, parsed.away, comp.side,
+            parsed.score[0] if parsed.score else None, parsed.score[1] if parsed.score else None,
+            comp.duration.nominal, comp.duration.s1, comp.duration.s2,
+            comp.published.nominal, comp.published.s1, comp.published.s2,
+            json.dumps(override) if override else None, comp.goals_for, comp.goals_against,
+            comp.expected_minutes, comp.actual_minutes, comp.dismissal_loss,
+            parsed.source_name, sha, reference, now(), json.dumps([w.to_dict() for w in comp.warnings]),
+        )
+        cols = ("club_id, fpf_match_id, competition, league, match_date, home, away, side, score_home, score_away, "
+                "nominal, s1, s2, pub_nominal, pub_s1, pub_s2, override_json, goals_for, goals_against, "
+                "expected_minutes, actual_minutes, dismissal_loss, source_name, source_sha256, source_path, uploaded_at, warnings_json")
+        if existing_id is not None:
+            sets = ", ".join(f"{key.strip()} = ?" for key in cols.split(","))
+            c.execute(f"UPDATE matches SET {sets} WHERE id = ?", (*vals, existing_id))
+            c.execute("DELETE FROM participations WHERE match_id = ?", (existing_id,))
+            c.execute("DELETE FROM identity_events WHERE match_id = ?", (existing_id,))
+            match_id = existing_id
+        else:
+            marks = ",".join("?" * len(vals))
+            match_id = c.execute(f"INSERT INTO matches({cols}) VALUES ({marks}) RETURNING id", vals).fetchone()["id"]
+
+        known = [KnownPlayer(r["id"], r["display_name"], r["fpf_id"]) for r in
+                 c.execute("SELECT id, display_name, fpf_id FROM players WHERE club_id = ? ORDER BY id", (club_id,))]
+        seen: set[int] = set()
+        for pr in comp.players:
+            res = resolve_player(known, pr.name, pr.fpf_id)
+            pid = res.player_id
+            if pid in seen:
+                continue  # The same player can only participate once per match.
+            if pid is None:
+                pid = c.execute("""INSERT INTO players(club_id, display_name, norm_name, fpf_id)
+                                   VALUES (?,?,?,?) RETURNING id""",
+                                (club_id, pr.name, norm(pr.name), pr.fpf_id)).fetchone()["id"]
+                known.append(KnownPlayer(pid, pr.name, pr.fpf_id))
+            else:
+                c.execute("UPDATE players SET display_name = ?, norm_name = ?, fpf_id = COALESCE(fpf_id, ?) WHERE id = ?",
+                          (pr.name, norm(pr.name), pr.fpf_id, pid))
+                for k in known:
+                    if k.id == pid:
+                        k.display_name, k.fpf_id = pr.name, k.fpf_id or pr.fpf_id
+                        break
+            if res.action != "by_id" or res.note or res.homonym_of:
+                note = res.note + (f" (homónimos: {res.homonym_of})" if res.homonym_of else "")
+                c.execute("INSERT INTO identity_events(club_id, match_id, player_id, action, note) VALUES (?,?,?,?,?)",
+                          (club_id, match_id, pid, res.action, note.strip()))
+            seen.add(pid)
+            c.execute("""INSERT INTO participations(match_id, player_id, number, status, minutes, minute_in, minute_out,
+                         goals, own_goals, yellows, red, goalkeeper) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (match_id, pid, pr.number, pr.status, pr.minutes, pr.minute_in, pr.minute_out,
+                       pr.goals, pr.own_goals, pr.yellows, int(pr.red), int(pr.goalkeeper)))
+        return match_id
 
     def matches(self, club_id: int, league: str | None = None) -> list[dict]:
         q = "SELECT * FROM matches WHERE club_id = ?"
@@ -151,9 +232,9 @@ class Database:
 
     def participations(self, match_id: int) -> list[dict]:
         with self.connect() as c:
-            rows = c.execute("""SELECT p.*, pl.display_name FROM participations p JOIN players pl ON pl.id = p.player_id
-                                WHERE p.match_id = ? ORDER BY CASE p.status WHEN 'Titular' THEN 0 WHEN 'Suplente utilizado' THEN 1 ELSE 2 END,
-                                CAST(p.number AS INTEGER)""", (match_id,)).fetchall()
+            rows = c.execute(f"""SELECT p.*, pl.display_name FROM participations p JOIN players pl ON pl.id = p.player_id
+                                 WHERE p.match_id = ? ORDER BY CASE p.status WHEN 'Titular' THEN 0 WHEN 'Suplente utilizado' THEN 1 ELSE 2 END,
+                                 {self._shirt_order}, p.id""", (match_id,)).fetchall()
         return [dict(r) for r in rows]
 
     # ---- players / identity ------------------------------------------------------------------
@@ -163,8 +244,8 @@ class Database:
 
     def identity_audit(self, club_id: int) -> dict:
         with self.connect() as c:
-            groups = c.execute("""SELECT norm_name, COUNT(*) AS n FROM players WHERE club_id=? GROUP BY norm_name HAVING n > 1""",
-                               (club_id,)).fetchall()
+            groups = c.execute("""SELECT norm_name FROM players WHERE club_id=?
+                                  GROUP BY norm_name HAVING COUNT(*) > 1""", (club_id,)).fetchall()
             homonyms = []
             for g in groups:
                 ps = c.execute("SELECT id, display_name, fpf_id FROM players WHERE club_id=? AND norm_name=?",
@@ -173,7 +254,7 @@ class Database:
             merges = c.execute("""SELECT e.action, e.note, pl.display_name, m.match_date, m.home, m.away
                                   FROM identity_events e JOIN players pl ON pl.id = e.player_id JOIN matches m ON m.id = e.match_id
                                   WHERE e.club_id=? AND e.action='by_name' ORDER BY m.match_date""", (club_id,)).fetchall()
-            multi = c.execute("""SELECT pl.id, pl.display_name, GROUP_CONCAT(DISTINCT m.league) AS leagues
+            multi = c.execute(f"""SELECT pl.id, pl.display_name, {self._league_aggregate} AS leagues
                                  FROM players pl JOIN participations p ON p.player_id = pl.id JOIN matches m ON m.id = p.match_id
                                  WHERE pl.club_id=? GROUP BY pl.id HAVING COUNT(DISTINCT m.league) > 1""", (club_id,)).fetchall()
         return {"homonyms": homonyms, "merged_by_name": [dict(r) for r in merges], "multi_league": [dict(r) for r in multi]}

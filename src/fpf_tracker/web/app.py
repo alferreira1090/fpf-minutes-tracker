@@ -15,6 +15,7 @@ from ..domain import metrics
 from ..domain.models import MatchDataError
 from ..services.ingest import IngestService
 from ..storage.db import Database
+from ..storage.sources import DirectoryReportStore, ReportStore
 
 HERE = Path(__file__).parent
 MAX_FILES = 50
@@ -76,15 +77,21 @@ def dmy(iso: str) -> str:
     return f"{d}/{m}/{y}"
 
 
-def create_app(data_dir: str | Path | None = None) -> FastAPI:
-    data = Path(data_dir or os.environ.get("FPF_DATA_DIR", "data"))
-    db = Database(data / "fpf.sqlite3")
-    ingest = IngestService(db, data / "uploads")
-    app = FastAPI(title="FPF Minutos", docs_url="/api/docs", openapi_url="/api/openapi.json")
+def create_app(data_dir: str | Path | None = None, *, db: Database | None = None,
+               sources: ReportStore | None = None, hosted: bool = False) -> FastAPI:
+    if db is None and sources is None and not hosted:
+        data = Path(data_dir or os.environ.get("FPF_DATA_DIR", "data"))
+        db = Database(data / "fpf.sqlite3")
+        sources = DirectoryReportStore(data / "uploads")
+    if db is None or sources is None:
+        raise ValueError("Both database and report storage are required")
+    ingest = IngestService(db, sources)
+    app = FastAPI(title="FPF Minutos", docs_url=None if hosted else "/api/docs",
+                  redoc_url=None if hosted else "/redoc", openapi_url="/api/openapi.json")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")   # autoescape is on for .html
     templates.env.filters.update(pct=pct, mins=mins, dmy=dmy, heat=heat)
-    templates.env.globals.update(WARNING_TITLES=WARNING_TITLES)
+    templates.env.globals.update(WARNING_TITLES=WARNING_TITLES, hosted=hosted)
     app.state.db, app.state.ingest = db, ingest
 
     def render(request: Request, name: str, **ctx):
@@ -124,17 +131,22 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     def upload_form(request: Request, club_id: int):
         return render(request, "upload.html", club=need_club(club_id), leagues=db.leagues(club_id), outcomes=None)
 
-    @app.post("/clubs/{club_id}/upload", response_class=HTMLResponse)
-    async def upload(request: Request, club_id: int, files: list[UploadFile] = File(...), league_label: str = Form("")):
-        club = need_club(club_id)
-        if len(files) > MAX_FILES:
-            raise HTTPException(422, f"No máximo {MAX_FILES} ficheiros de cada vez")
-        outcomes = []
-        for f in files:
-            data_bytes = await f.read()
-            outcomes.append(ingest.import_file(club_id, f.filename or "ficheiro.html", data_bytes,
-                                               " ".join(league_label.split()) or None))
-        return render(request, "upload.html", club=club, leagues=db.leagues(club_id), outcomes=outcomes)
+    if hosted:
+        from .hosted_upload import hosted_upload_router
+
+        app.include_router(hosted_upload_router(db, ingest, templates))
+    else:
+        @app.post("/clubs/{club_id}/upload", response_class=HTMLResponse)
+        async def upload(request: Request, club_id: int, files: list[UploadFile] = File(...), league_label: str = Form("")):
+            club = need_club(club_id)
+            if len(files) > MAX_FILES:
+                raise HTTPException(422, f"No máximo {MAX_FILES} ficheiros de cada vez")
+            outcomes = []
+            for f in files:
+                data_bytes = await f.read()
+                outcomes.append(ingest.import_file(club_id, f.filename or "ficheiro.html", data_bytes,
+                                                   " ".join(league_label.split()) or None))
+            return render(request, "upload.html", club=club, leagues=db.leagues(club_id), outcomes=outcomes)
 
     @app.post("/clubs/{club_id}/resolve", response_class=HTMLResponse)
     def resolve(request: Request, club_id: int, sha: str = Form(...), filename: str = Form(...), side: str = Form(...),

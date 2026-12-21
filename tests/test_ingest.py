@@ -2,13 +2,14 @@ import pytest
 
 from fpf_tracker.services.ingest import IngestService
 from fpf_tracker.storage.db import Database
+from fpf_tracker.storage.sources import DirectoryReportStore
 from tests.fpf_fixture import build_page, scenario_basic
 
 
 @pytest.fixture
 def env(tmp_path):
     db = Database(":memory:")
-    return db, IngestService(db, tmp_path / "uploads"), db.get_or_create_club("Beta FC")
+    return db, IngestService(db, DirectoryReportStore(tmp_path / "uploads")), db.get_or_create_club("Beta FC")
 
 
 def test_import_then_reupload_replaces_instead_of_duplicating(env):

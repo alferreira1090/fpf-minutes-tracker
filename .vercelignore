@@ -1,0 +1,30 @@
+# CLI uploads include only application source and dependency metadata.
+/*
+!/app.py
+!/pyproject.toml
+!/uv.lock
+!/src
+!/src/**
+
+# Exclude private and generated artifacts even if placed inside src/.
+.env
+.env.*
+.envrc
+.direnv/
+.vercel/
+*.pem
+*.key
+*.p12
+*.pfx
+data/
+data-demo/
+uploads/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+__pycache__/
+*.pyc
+*.egg-info/

@@ -1,0 +1,24 @@
+## Context
+
+See [proposal.md](proposal.md). `create_app()` wires `Database` to local SQLite and `IngestService` to the `uploads/` directory. Side confirmation and duration correction read the saved HTML on later requests. Vercel runs the ASGI app in a function; instance-local files are not durable and its [default request limit](https://vercel.com/docs/functions/limitations#request-body-size) is 4.5 MB for the whole body.
+
+## Goals / Non-Goals
+
+Keep the existing FastAPI/Jinja interface, metrics and parser. Make hosted startup explicit, reproduce the local import and correction behavior on durable storage, and verify privacy on the deployed URLs. Do not copy the local database or reports, introduce app-managed credentials, or make Vercel a requirement for local operation.
+
+## Decisions
+
+1. **Use managed Postgres for hosted facts and source bytes.** Give the app factory explicit storage dependencies. Move match and identity SQL out of ingestion into repository operations; keep SQLite and the directory-backed source store for local execution. Use Psycopg 3 with a provider-managed pooled endpoint for hosted connections, versioned schema migrations run before release, and a separate schema-migration credential. Store originals in a `bytea` table keyed by their existing SHA-256 digest; keep the bytes out of dashboard reads. This is one hosted data service and one backup boundary. A private object store would add a second service and coordination for no current requirement. `/tmp` is not a storage backend.
+2. **Preserve data integrity at the write boundary.** Have both modes use the same domain computation and match lookup rules. In Postgres, serialize match-changing operations per club in a transaction before matching or replacing a report; apply the same serialization to correction and clearing. Commit match facts, participation, and identity audit rows atomically. Retain the source before returning a match or pending-side outcome. Use a club-scoped pending reference for side confirmation rather than relying on a bare digest to imply authorization. Existing local storage formats remain usable.
+3. **Keep one browser selection but bound each hosted request.** A hosted upload submits a bounded batch manifest, then sends binary chunks sequentially per file, each at most 3 MiB. Postgres stages the pieces across function instances; enforce the file count, chunk bounds and 5 MiB file limit server-side. Finalize only a complete file and call the existing import flow once; retries must not duplicate a match. Show per-file progress and results in pt-PT, preserve side confirmation, continue after a single-file failure, and expire and clean up unfinished staging without touching saved originals. Local multipart upload remains unchanged. A lower file limit would reject previously accepted reports; a paid larger-body setting is not needed for this design.
+4. **Gate the whole hosted app with [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication).** Use an owner-only project scope and **All Deployments** before the first deployment; verify that no access grants, exceptions, share links or automation bypasses expose it. Standard Protection is insufficient for production domains. Use a small ASGI entrypoint that requires hosted configuration and does not fall back to SQLite. Use explicit approved origins for hosted mutations, `Cache-Control: private, no-store` for data responses, and system font fallbacks instead of the current external font requests. Store connection credentials in environment-scoped secrets; never bundle local data or link metadata.
+
+## Risks / Trade-offs
+
+- **SQLite/Postgres behavior may diverge** → Run the same import and correction contracts against both real backends, including re-upload, alias reuse, identity audit, dashboard/API parity and simultaneous hosted writes.
+- **Interrupted chunks may leave sensitive data in staging** → Set an expiry, bound staging by the upload limits, clean up failed or expired transfers, and avoid logging content or source bytes.
+- **A project or URL may be exposed by default** → Set and verify protection before the first deploy, which Vercel may classify as production. Test anonymously against the production domain, generated production URLs and previews before introducing real data. Disable access to any environment that cannot meet that gate.
+
+## Migration Plan
+
+Leave the local data directory untouched. Initialize a separate empty production database and a synthetic-only preview database. Verify the app locally and use protected synthetic-only preview smoke tests, then verify production access and its empty state. Roll back to a known protected deployment without restoring or deleting the database; keep access protection enabled throughout. Do not provision paid resources without the owner's approval.
