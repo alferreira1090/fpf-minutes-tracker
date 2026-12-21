@@ -144,7 +144,8 @@ class Database:
 
     def leagues(self, club_id: int) -> list[dict]:
         with self.connect() as c:
-            rows = c.execute("""SELECT league, COUNT(*) AS matches, MIN(match_date) AS first, MAX(match_date) AS last
+            rows = c.execute("""SELECT league, COUNT(*) AS matches, MIN(match_date) AS first, MAX(match_date) AS last,
+                                       SUM(nominal + s1 + s2) AS possible_minutes
                                 FROM matches WHERE club_id=? GROUP BY league ORDER BY league""", (club_id,)).fetchall()
         return [dict(r) for r in rows]
 

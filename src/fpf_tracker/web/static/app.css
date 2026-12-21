@@ -28,6 +28,7 @@ nav.sub a.on{color:var(--cream);border-bottom-color:var(--teal)} nav.sub a:hover
 .big small{font-family:var(--mono);font-size:.8rem;color:var(--muted);margin-left:.4rem}
 .kv{display:flex;justify-content:space-between;gap:1rem;color:var(--cream-dim);font-size:.9rem}
 .muted{color:var(--muted)} .small{font-size:.82rem}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .empty{border:1px dashed var(--line);border-radius:10px;padding:2.2rem;text-align:center;color:var(--cream-dim)}
 button,.btn{font:inherit;background:var(--teal);color:#06231f;border:0;border-radius:7px;padding:.55rem 1.05rem;font-weight:600;cursor:pointer}
 button.ghost,.btn.ghost{background:transparent;color:var(--teal);border:1px solid var(--teal-dim)}

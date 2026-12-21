@@ -162,10 +162,13 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     def global_page(request: Request, club_id: int, scope: str = ""):
         club = need_club(club_id)
         leagues = db.leagues(club_id)
-        names = [lg["league"] for lg in leagues]
-        summary = metrics.global_summary(db.metric_rows(club_id), names, {lg["league"]: lg["matches"] for lg in leagues})
-        scoped = metrics.indicators(scope_rows(club_id, scope if scope in names else None))
-        return render(request, "global.html", club=club, leagues=leagues, g=summary, ind=scoped, scope=scope if scope in names else "")
+        possible_by_league = {lg["league"]: lg["possible_minutes"] for lg in leagues}
+        summary = metrics.global_summary(db.metric_rows(club_id), list(possible_by_league),
+                                         {lg["league"]: lg["matches"] for lg in leagues})
+        scope = scope if scope in possible_by_league else ""
+        scoped = metrics.indicators(scope_rows(club_id, scope))
+        return render(request, "global.html", club=club, leagues=leagues, g=summary, ind=scoped, scope=scope,
+                      possible_by_league=possible_by_league, possible_total=sum(possible_by_league.values()))
 
     @app.get("/clubs/{club_id}/matches", response_class=HTMLResponse)
     def matches_page(request: Request, club_id: int):

@@ -71,6 +71,65 @@ def test_player_tables_rank_by_minutes_in_each_scope(client):
     assert ranked_players("global")[0] == (1, "Beta Quinze")  # 65 + 93 minutes
 
 
+def test_global_minutes_heatmap_uses_available_minutes_and_callups(client):
+    cid = make_club(client)
+    home = [(str(i), f"Alfa {i:02}", 100 + i) for i in range(1, 12)]
+    regulars = [(str(i), f"Beta {i:02}", 200 + i) for i in range(1, 12)]
+    other_players = [(str(i), f"Outro {i:02}", 300 + i) for i in range(1, 12)]
+
+    def match(match_id, opponent, starters, subs=()):
+        return build_page(match_id=match_id, home=opponent, away="Beta FC", second_end="90'",
+                          home_starters=home, away_starters=starters, away_subs=subs)
+
+    first = match("101", "Alfa", regulars, [("12", "Banco", 212)])
+    assert "Importado" in upload(client, cid, first, league="Sub-15").text
+    second = match("102", "Delta", regulars)
+    third = match("103", "Gama", other_players)
+    assert upload(client, cid, second, third, league="Sub-16").text.count("Importado") == 2
+
+    def cell_values(cell):
+        return cell.get("data-v"), cell.text_content().strip(), cell.xpath("string(./span/@style)")
+
+    def global_minutes(scope=""):
+        response = client.get(f"/clubs/{cid}/global", params={"scope": scope})
+        assert response.status_code == 200
+        table = html.fromstring(response.content).xpath("//table[@data-sortable]")[0]
+        return {row[1].text_content(): [cell_values(cell) for cell in row[3:6]]
+                for row in table.xpath("./tbody/tr")}
+
+    green = "background:rgba(56,189,120,0.42)"
+    amber = "background:rgba(232,176,60,0.42)"
+    red = "background:rgba(224,82,82,0.42)"
+    initial = global_minutes()
+    assert initial["Beta 01"] == [
+        ("90", "90", green), ("90", "90", amber), ("180", "180", "background:rgba(173,180,80,0.42)"),
+    ]
+    assert initial["Banco"] == [
+        ("0", "0 — Convocado, sem minutos", red), ("0", "0 — Não convocado", ""), ("0", "0", red),
+    ]
+    assert global_minutes("Sub-15") == initial
+
+    league = client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"})
+    row = html.fromstring(league.content).xpath("//tbody/tr[td[2][@data-v='Beta 01']]")[0]
+    assert cell_values(row[4]) == initial["Beta 01"][1]
+
+    summary = client.get(f"/api/clubs/{cid}/summary").json()
+    assert summary.keys() == {"leagues", "players", "indicators"}
+    player = next(p for p in summary["players"] if p["name"] == "Beta 01")
+    assert player.keys() == {
+        "player_id", "name", "minutes_by_league", "minutes", "goals", "yellows",
+        "appearances", "callups", "leagues", "multi_league", "matches_analysed",
+    }
+    assert player["minutes_by_league"] == {"Sub-15": 90, "Sub-16": 90} and player["minutes"] == 180
+
+    corrected = client.post("/matches/3/duration", data={"nominal": 90, "s1": 4, "s2": 6})
+    assert "Corrigida pelo utilizador" in corrected.text
+    assert global_minutes()["Beta 01"] == [
+        ("90", "90", green), ("90", "90", "background:rgba(232,171,61,0.42)"),
+        ("180", "180", "background:rgba(182,180,77,0.42)"),
+    ]
+
+
 def test_api_matches_pages(client):
     cid = make_club(client)
     upload(client, cid, scenario_basic(), league="Sub-16")
