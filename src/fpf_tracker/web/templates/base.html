@@ -11,6 +11,11 @@
   <a class="brand" href="/">FPF <b>Minutos</b></a>
   <span class="muted small">Minutos, convocatórias, golos e cartões a partir das fichas de jogo da FPF</span>
   <span class="priv">Dados de menores · {{ 'acesso privado' if hosted else 'acesso local' }}</span>
+  {% if member_surface and not sign_in_page %}
+  <form method="post" action="/auth/logout"><button type="submit" class="ghost">Terminar sessão</button></form>
+  {% elif manage_members %}
+  <a href="/admin/members">Gerir membros</a>
+  {% endif %}
 </header>
 <main>
 {% if club %}
@@ -21,9 +26,11 @@
   <a href="/clubs/{{ club.id }}/league?name={{ lg.league|urlencode }}" class="{{ 'on' if nav == 'league' and league == lg.league }}">{{ lg.league }}</a>
   {% endfor %}
   <a href="/clubs/{{ club.id }}/global" class="{{ 'on' if nav == 'global' }}">Resumo global</a>
+  {% if not member_surface %}
   <a href="/clubs/{{ club.id }}/matches" class="{{ 'on' if nav == 'matches' }}">Jogos</a>
   <a href="/clubs/{{ club.id }}/identity" class="{{ 'on' if nav == 'identity' }}">Identidades</a>
   <a href="/clubs/{{ club.id }}/upload" class="{{ 'on' if nav == 'upload' }}">Carregar jogos</a>
+  {% endif %}
 </nav>
 {% endif %}
 {% block body %}{% endblock %}

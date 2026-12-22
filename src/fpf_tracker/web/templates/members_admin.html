@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Gerir membros · FPF Minutos{% endblock %}
+{% block body %}
+<h1>Gerir membros</h1>
+<p class="lede">Convide pessoas para consultarem as estatísticas dos clubes que selecionar. Cada pessoa define a sua palavra-passe.</p>
+{% if error %}<p role="alert" class="banner bad">{{ error }}</p>{% endif %}
+{% if clubs %}
+<form method="post" action="/admin/members" class="card">
+  <label>E-mail <input type="email" name="email" maxlength="254" required></label>
+  <fieldset><legend>Clubes a que o membro terá acesso</legend>
+  {% for club in clubs %}<label><input type="checkbox" name="club_ids" value="{{ club.id }}"> {{ club.name }}</label>{% endfor %}
+  </fieldset>
+  <p><button type="submit">Enviar convite</button></p>
+</form>
+{% else %}<p class="empty">Crie um clube antes de convidar membros.</p>{% endif %}
+
+{% set labels = {'sending': 'A enviar', 'pending': 'Convite pendente', 'active': 'Ativo', 'cancelled': 'Cancelado', 'revoked': 'Acesso revogado', 'expired': 'Convite expirado'} %}
+{% for member in members %}
+<section class="card">
+  <h2>{{ member.email }}</h2>
+  <p>{{ labels[member.status] }}</p>
+  {% if member.status in ['sending', 'pending'] %}
+  <ul>{% for club in clubs if club.id in member.club_ids %}<li>{{ club.name }}</li>{% endfor %}</ul>
+  <form method="post" action="/admin/members/{{ member.id }}/cancel"><button type="submit">Cancelar convite</button></form>
+  {% elif member.status == 'active' %}
+  <form method="post" action="/admin/members/{{ member.id }}/clubs">
+    <fieldset><legend>Clubes a que o membro tem acesso</legend>
+    {% for club in clubs %}
+    <label><input type="checkbox" name="club_ids" value="{{ club.id }}"{% if club.id in member.club_ids %} checked{% endif %}> {{ club.name }}</label>
+    {% endfor %}
+    </fieldset>
+    <p><button type="submit">Guardar clubes</button></p>
+  </form>
+  <form method="post" action="/admin/members/{{ member.id }}/revoke"><button type="submit">Revogar acesso</button></form>
+  {% endif %}
+</section>
+{% else %}<p class="empty">Ainda não há membros nem convites.</p>{% endfor %}
+{% endblock %}

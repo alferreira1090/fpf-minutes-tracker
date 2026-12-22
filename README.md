@@ -34,8 +34,9 @@ Try it without real data: `python scripts/seed_demo.py data-demo && FPF_DATA_DIR
    paid resource. If the project cannot protect production domains, do not deploy.
 2. In **Settings → Deployment Protection**, enable **Vercel Authentication → All Deployments**. **Standard Protection
    leaves production domains public.** Use a project scope in which only the owner has access. Verify there are no
-   other access grants, exception domains, share links, or automation bypasses. The app does not authenticate users
-   itself. Do not rely on obscurity, application origin checks, or an unpublished alias for access control.
+   other access grants, exception domains, share links, or automation bypasses. The admin surface does not
+   authenticate users itself. Do not rely on obscurity, application origin checks, or an unpublished alias for
+   access control. Members use a separate project (see [Members' site](#members-site)).
 3. Provision separate private Postgres databases: empty production and synthetic-only preview. Do not copy local
    SQLite, reports, clubs, or identities. In each database, create a runtime role distinct from the migration role.
    Migrate each database from a trusted local shell with the `fpf-tracker-migrate` command (from the installed Python
@@ -48,6 +49,8 @@ Try it without real data: `python scripts/seed_demo.py data-demo && FPF_DATA_DIR
 
    | Variable | Value |
    | --- | --- |
+   | `FPF_HOSTED_SURFACE` | `admin` for this project. Startup fails without it. |
+   | `FPF_CLERK_ADMIN_SECRET` | Optional Clerk secret key of the same environment's instance. Enables **Gerir membros**. |
    | `FPF_DATABASE_URL` | The environment's **runtime** `postgresql://` URL, stored as a secret. Use the provider's pooled endpoint with TLS enabled. Preview and production must have different database credentials and storage. |
    | `FPF_ALLOWED_ORIGINS` | A comma-separated list of exact HTTPS origins for that environment's stable branch or custom domains. No wildcard, port, path, or trailing slash. Omit it if you only use the generated deployment URL. |
    | `VERCEL_URL` | Enable Vercel's system environment variables to supply the current deployment hostname automatically. This authorizes only that exact generated URL. Set `FPF_ALLOWED_ORIGINS` if system variables are disabled or you also use stable aliases. |
@@ -89,6 +92,70 @@ and correction requests redirected to Vercel sign-in on both environments and th
 [team-scoped production alias](https://fpf-minutes-tracker-alflol-2806s-projects.vercel.app). The known-good
 production rollback target is `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T`
 ([deployment URL](https://fpf-minutes-tracker-agm2tgisw-alflol-2806s-projects.vercel.app)).
+
+## Members' site
+
+A second Vercel project (`fpf-minutes-members`) runs the same code read-only for invited people. It must not use
+Vercel Authentication on its production domain: the app signs members in itself. It has its own database role, which
+can read statistics for assigned clubs only and cannot read reports, audits or uploads, or change grants or facts.
+
+1. In each database, create a second restricted login (no superuser, `CREATEDB`, `CREATEROLE` or role memberships)
+   and migrate with `FPF_DATABASE_MEMBER_ROLE` set to its name, in addition to the two migration variables above.
+2. Create separate Clerk instances for preview and production. In each, set sign-up mode to
+   [Restricted](https://clerk.com/docs/guides/secure/restricting-access#invite-only) and add a confidential OAuth
+   application with PKCE, scopes `openid email public_metadata`, and redirect URI `<member origin>/auth/callback`.
+   A Clerk production instance needs a domain you own; its hosted sign-in pages do not work on `*.vercel.app`.
+3. Configure the members project per environment:
+
+   | Variable | Value |
+   | --- | --- |
+   | `FPF_HOSTED_SURFACE` | `member` |
+   | `FPF_DATABASE_URL` | Pooled URL of the **member** role. Never reuse the admin runtime credential. |
+   | `FPF_MEMBER_ORIGIN` | The one canonical `https://` origin. Other approved aliases redirect to it. |
+   | `FPF_ALLOWED_ORIGINS` | Must include `FPF_MEMBER_ORIGIN`. |
+   | `FPF_MEMBER_OIDC_ISSUER`, `FPF_MEMBER_OIDC_CLIENT_ID`, `FPF_MEMBER_OIDC_CLIENT_SECRET` | From the Clerk OAuth application. |
+   | `FPF_MEMBER_SESSION_KEY` | At least 32 random characters. |
+
+   Do not set `FPF_CLERK_ADMIN_SECRET` here; startup refuses it.
+
+In the admin site, **Gerir membros** sends invitations (valid for 7 days), changes assigned clubs and revokes access.
+Changes apply on the member's next request. Revocation is permanent: a revoked person cannot currently be invited
+again, and neither can someone whose cancelled invitation had already created a Clerk account.
+
+To roll back, pause the members project; if that is not possible, set the member database role to `NOLOGIN`. Keep the
+schema and data.
+
+Two setup points that are easy to miss:
+
+- In Clerk, turn **off** Google (under SSO connections) so members set their own password, and set the development
+  instance's **Paths → Fallback development host** to the member origin; otherwise sign-up ends on a Clerk page.
+- A new Vercel project's first deployment is classified as production even with `--target=preview`.
+
+### Current state
+
+The Clerk app `fpf-minutos` (Vercel Marketplace, Hobby plan) is separate from the other apps in the workspace. Preview
+uses its development instance, [the preview members' site](https://fpf-minutes-members-preview.vercel.app) and the
+preview database. It is also behind Vercel Authentication. The preview was verified with synthetic `+clerk_test`
+accounts, which send no email: invitation, password setup and reset, per-club isolation, live grant changes and
+revocation, an uninvited account, admin correction visible to the member, owner-only routes returning 404, signed-out
+requests stopped on canonical and generated URLs, and the production database password rejected by preview.
+
+Production members' site: <https://minutos.ollie-agent.top>, using the Clerk production instance (Invite-only, no
+social logins) and the restricted `fpf_viewer` role. The domain is set on the Clerk resource in Vercel (**Update
+Configuration → Production domain**; the Clerk dashboard and API refuse the change). DNS on `ollie-agent.top` holds a
+`minutos` CNAME to Vercel, Clerk's `clerk`, `accounts`, `clkmail` and two `_domainkey` CNAMEs, and `_dmarc.minutos`.
+The `minutos` record is needed because the records below it stop the zone wildcard from covering it. The members
+project uses Vercel Standard Protection: the canonical domain is public and the app signs members in,
+`fpf-minutes-members.vercel.app` redirects there, and other generated URLs require Vercel sign-in.
+
+Verified on production: signed-out and forged-cookie requests get no data, owner-only routes return 404, sign-up
+without an invitation is refused, and the owner reaches **Gerir membros** through Vercel alone. The owner invited a
+real address: the email was delivered (not to the Gmail inbox view at first), and after setting a password the member
+saw only the assigned club. Production held one club then, so isolation between clubs was verified on preview only.
+
+Rollback: pause `fpf-minutes-members`, or set `fpf_viewer` to `NOLOGIN`. The admin deployment with member management
+is `dpl_DZGvQ68JJrYbZKaqFAzaE7sWTrse`; `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T` predates it and remains compatible with the
+migrated database.
 
 ## Test
 

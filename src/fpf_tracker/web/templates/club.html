@@ -5,7 +5,7 @@
 {% block body %}
 <h1>{{ club.name }}</h1>
 {% if not leagues %}
-<div class="empty">Ainda não há jogos. <a class="btn" href="/clubs/{{ club.id }}/upload">Carregar a primeira ficha</a></div>
+<div class="empty">Ainda não há jogos.{% if not member_surface %} <a class="btn" href="/clubs/{{ club.id }}/upload">Carregar a primeira ficha</a>{% endif %}</div>
 {% else %}
 <h2>Indicadores de utilização — todos os escalões</h2>
 {{ block(ind) }}

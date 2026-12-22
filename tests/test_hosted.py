@@ -13,6 +13,28 @@ GENERATED_ORIGIN = "https://fpf-deployment.vercel.app"
 PRIVATE = "private, no-store"
 
 
+@pytest.fixture(autouse=True)
+def admin_surface(monkeypatch):
+    monkeypatch.setenv("FPF_HOSTED_SURFACE", "admin")
+    monkeypatch.delenv("FPF_CLERK_ADMIN_SECRET", raising=False)
+
+
+def test_surface_must_be_explicit(monkeypatch):
+    monkeypatch.delenv("FPF_HOSTED_SURFACE")
+    with pytest.raises(RuntimeError, match="FPF_HOSTED_SURFACE"):
+        runpy.run_path(str(ENTRYPOINT))
+
+
+def test_member_cannot_fall_back_to_admin(monkeypatch):
+    monkeypatch.setenv("FPF_HOSTED_SURFACE", "member")
+    monkeypatch.setenv("FPF_DATABASE_URL", "postgresql://fpf_viewer@db.example/test")
+    monkeypatch.setenv("FPF_ALLOWED_ORIGINS", ORIGIN)
+    monkeypatch.setenv("FPF_MEMBER_ORIGIN", ORIGIN)
+    monkeypatch.delenv("FPF_MEMBER_OIDC_ISSUER", raising=False)
+    with pytest.raises(RuntimeError, match="FPF_MEMBER_OIDC_ISSUER"):
+        runpy.run_path(str(ENTRYPOINT))
+
+
 @pytest.mark.parametrize(
     ("database_url", "origins", "deployment_host", "setting"),
     [

@@ -17,7 +17,12 @@
 <thead><tr>
   <th class="rank" scope="col" aria-label="Posição por minutos">#</th>
   <th class="name sort l">Jogador</th>
-  {% for m in t.matches %}<th title="{{ m.opponent }} · {{ m.date|dmy }} · {{ m.duration }} min"><a href="/matches/{{ m.id }}">vs {{ m.opponent }}<br><span class="mono small">{{ m.date|dmy }}</span></a></th>{% endfor %}
+  {% for m in t.matches -%}
+  <th title="{{ m.opponent }} · {{ m.date|dmy }} · {{ m.duration }} min">
+    {%- if not member_surface %}<a href="/matches/{{ m.id }}">{% endif -%}
+    vs {{ m.opponent }}<br><span class="mono small">{{ m.date|dmy }}</span>
+    {%- if not member_surface %}</a>{% endif -%}
+  </th>{% endfor %}
   <th class="sort">Minutos</th><th class="sort">% min. possíveis</th><th class="sort">Golos</th><th class="sort">Amarelos</th><th class="sort">Jogos c/ minutos</th><th class="sort">Convocatórias</th>
 </tr></thead>
 <tbody>

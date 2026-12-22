@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import asdict
+from collections.abc import Callable
 from pathlib import Path
 
 import uvicorn
@@ -11,11 +11,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from ..domain import metrics
 from ..domain.models import MatchDataError
 from ..services.ingest import IngestService
 from ..storage.db import Database
 from ..storage.sources import DirectoryReportStore, ReportStore
+from .dashboard import DashboardStats, dashboard_router, need_club
 
 HERE = Path(__file__).parent
 MAX_FILES = 50
@@ -77,6 +77,23 @@ def dmy(iso: str) -> str:
     return f"{d}/{m}/{y}"
 
 
+def _configure_templates(app: FastAPI, *, hosted: bool, member_surface: bool = False) -> Jinja2Templates:
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    templates = Jinja2Templates(directory=HERE / "templates")   # autoescape is on for .html
+    templates.env.filters.update(pct=pct, mins=mins, dmy=dmy, heat=heat)
+    templates.env.globals.update(WARNING_TITLES=WARNING_TITLES, hosted=hosted,
+                                 member_surface=member_surface, manage_members=False)
+    app.state.templates = templates
+    return templates
+
+
+def create_member_app(stats_for_request: Callable[[Request], DashboardStats]) -> FastAPI:
+    app = FastAPI(title="FPF Minutos", docs_url=None, redoc_url=None, openapi_url=None)
+    templates = _configure_templates(app, hosted=True, member_surface=True)
+    app.include_router(dashboard_router(stats_for_request, templates))
+    return app
+
+
 def create_app(data_dir: str | Path | None = None, *, db: Database | None = None,
                sources: ReportStore | None = None, hosted: bool = False) -> FastAPI:
     if db is None and sources is None and not hosted:
@@ -88,29 +105,16 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
     ingest = IngestService(db, sources)
     app = FastAPI(title="FPF Minutos", docs_url=None if hosted else "/api/docs",
                   redoc_url=None if hosted else "/redoc", openapi_url="/api/openapi.json")
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
-    templates = Jinja2Templates(directory=HERE / "templates")   # autoescape is on for .html
-    templates.env.filters.update(pct=pct, mins=mins, dmy=dmy, heat=heat)
-    templates.env.globals.update(WARNING_TITLES=WARNING_TITLES, hosted=hosted)
+    templates = _configure_templates(app, hosted=hosted)
     app.state.db, app.state.ingest = db, ingest
+
+    def owner_stats(_request: Request) -> DashboardStats:
+        return db
+
+    app.include_router(dashboard_router(owner_stats, templates))
 
     def render(request: Request, name: str, **ctx):
         return templates.TemplateResponse(request, name, ctx)
-
-    def need_club(club_id: int) -> dict:
-        club = db.club(club_id)
-        if not club:
-            raise HTTPException(404, "Clube não encontrado")
-        return club
-
-    def scope_rows(club_id: int, scope: str | None):
-        rows = db.metric_rows(club_id, scope or None)
-        return rows
-
-    # ---------------------------------------------------------------- pages
-    @app.get("/", response_class=HTMLResponse)
-    def index(request: Request):
-        return render(request, "index.html", clubs=db.clubs())
 
     @app.post("/clubs")
     def create_club(name: str = Form(...)):
@@ -119,17 +123,9 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
             raise HTTPException(422, "Nome de clube inválido")
         return RedirectResponse(f"/clubs/{db.get_or_create_club(name)}", status_code=303)
 
-    @app.get("/clubs/{club_id}", response_class=HTMLResponse)
-    def club_page(request: Request, club_id: int):
-        club = need_club(club_id)
-        leagues = db.leagues(club_id)
-        ind_all = metrics.indicators(db.metric_rows(club_id))
-        per_league = {lg["league"]: metrics.indicators(db.metric_rows(club_id, lg["league"])) for lg in leagues}
-        return render(request, "club.html", club=club, leagues=leagues, ind=ind_all, per_league=per_league)
-
     @app.get("/clubs/{club_id}/upload", response_class=HTMLResponse)
     def upload_form(request: Request, club_id: int):
-        return render(request, "upload.html", club=need_club(club_id), leagues=db.leagues(club_id), outcomes=None)
+        return render(request, "upload.html", club=need_club(db, club_id), leagues=db.leagues(club_id), outcomes=None)
 
     if hosted:
         from .hosted_upload import hosted_upload_router
@@ -138,7 +134,7 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
     else:
         @app.post("/clubs/{club_id}/upload", response_class=HTMLResponse)
         async def upload(request: Request, club_id: int, files: list[UploadFile] = File(...), league_label: str = Form("")):
-            club = need_club(club_id)
+            club = need_club(db, club_id)
             if len(files) > MAX_FILES:
                 raise HTTPException(422, f"No máximo {MAX_FILES} ficheiros de cada vez")
             outcomes = []
@@ -151,44 +147,19 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
     @app.post("/clubs/{club_id}/resolve", response_class=HTMLResponse)
     def resolve(request: Request, club_id: int, sha: str = Form(...), filename: str = Form(...), side: str = Form(...),
                 remember: str = Form(""), league_label: str = Form("")):
-        club = need_club(club_id)
+        club = need_club(db, club_id)
         if side not in ("home", "away") or len(sha) != 64 or not all(c in "0123456789abcdef" for c in sha):
             raise HTTPException(422, "Pedido inválido")
         out = ingest.resolve_side(club_id, sha, filename, side, bool(remember), league_label or None)
         return render(request, "upload.html", club=club, leagues=db.leagues(club_id), outcomes=[out])
 
-    def league_ctx(club_id: int, name: str):
-        ms = db.match_infos(club_id, name)
-        if not ms:
-            raise HTTPException(404, "Liga sem jogos")
-        return metrics.league_table(db.metric_rows(club_id, name), ms)
-
-    @app.get("/clubs/{club_id}/league", response_class=HTMLResponse)
-    def league_page(request: Request, club_id: int, name: str):
-        club = need_club(club_id)
-        table = league_ctx(club_id, name)
-        problems = metrics.check_invariants(db.metric_rows(club_id, name), {name: len(table["matches"])})
-        return render(request, "league.html", club=club, leagues=db.leagues(club_id), league=name, t=table, problems=problems)
-
-    @app.get("/clubs/{club_id}/global", response_class=HTMLResponse)
-    def global_page(request: Request, club_id: int, scope: str = ""):
-        club = need_club(club_id)
-        leagues = db.leagues(club_id)
-        possible_by_league = {lg["league"]: lg["possible_minutes"] for lg in leagues}
-        summary = metrics.global_summary(db.metric_rows(club_id), list(possible_by_league),
-                                         {lg["league"]: lg["matches"] for lg in leagues})
-        scope = scope if scope in possible_by_league else ""
-        scoped = metrics.indicators(scope_rows(club_id, scope))
-        return render(request, "global.html", club=club, leagues=leagues, g=summary, ind=scoped, scope=scope,
-                      possible_by_league=possible_by_league, possible_total=sum(possible_by_league.values()))
-
     @app.get("/clubs/{club_id}/matches", response_class=HTMLResponse)
     def matches_page(request: Request, club_id: int):
-        return render(request, "matches.html", club=need_club(club_id), matches=db.matches(club_id), leagues=db.leagues(club_id))
+        return render(request, "matches.html", club=need_club(db, club_id), matches=db.matches(club_id), leagues=db.leagues(club_id))
 
     @app.get("/clubs/{club_id}/identity", response_class=HTMLResponse)
     def identity_page(request: Request, club_id: int):
-        return render(request, "identity.html", club=need_club(club_id), audit=db.identity_audit(club_id), leagues=db.leagues(club_id))
+        return render(request, "identity.html", club=need_club(db, club_id), audit=db.identity_audit(club_id), leagues=db.leagues(club_id))
 
     def match_ctx(match_id: int):
         m = db.match(match_id)
@@ -199,7 +170,7 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
     @app.get("/matches/{match_id}", response_class=HTMLResponse)
     def match_page(request: Request, match_id: int, error: str = ""):
         m, parts = match_ctx(match_id)
-        return render(request, "match.html", club=need_club(m["club_id"]), leagues=db.leagues(m["club_id"]), m=m, parts=parts, error=error)
+        return render(request, "match.html", club=need_club(db, m["club_id"]), leagues=db.leagues(m["club_id"]), m=m, parts=parts, error=error)
 
     @app.post("/matches/{match_id}/duration")
     def correct(match_id: int, nominal: int = Form(...), s1: int = Form(0), s2: int = Form(0)):
@@ -217,30 +188,6 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
         except MatchDataError as exc:
             raise HTTPException(422, str(exc))
         return RedirectResponse(f"/matches/{match_id}", status_code=303)
-
-    # ---------------------------------------------------------------- JSON API
-    @app.get("/api/clubs")
-    def api_clubs():
-        return db.clubs()
-
-    @app.get("/api/clubs/{club_id}/league")
-    def api_league(club_id: int, name: str):
-        need_club(club_id)
-        t = league_ctx(club_id, name)
-        t["matches"] = [asdict(m) for m in t["matches"]]
-        return t
-
-    @app.get("/api/clubs/{club_id}/summary")
-    def api_summary(club_id: int):
-        need_club(club_id)
-        leagues = db.leagues(club_id)
-        return metrics.global_summary(db.metric_rows(club_id), [lg["league"] for lg in leagues],
-                                      {lg["league"]: lg["matches"] for lg in leagues})
-
-    @app.get("/api/clubs/{club_id}/indicators")
-    def api_indicators(club_id: int, league: str | None = None):
-        need_club(club_id)
-        return metrics.indicators(db.metric_rows(club_id, league or None))
 
     return app
 

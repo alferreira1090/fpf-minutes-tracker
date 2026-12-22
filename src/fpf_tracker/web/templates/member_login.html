@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Iniciar sessão · FPF Minutos{% endblock %}
+{% block body %}
+<h1>Iniciar sessão</h1>
+{% if message %}<p class="banner bad" role="alert">{{ message }}</p>{% endif %}
+<p class="lede">Apenas para membros convidados. Se ainda não definiu a sua palavra-passe, use a ligação no convite.</p>
+<p><a href="/auth/start">Continuar para iniciar sessão</a></p>
+{% endblock %}

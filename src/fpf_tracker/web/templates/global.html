@@ -4,7 +4,7 @@
 {% block title %}Resumo global · {{ club.name }}{% endblock %}
 {% block body %}
 <h1>Resumo global</h1>
-{% if not g.players %}<div class="empty">Sem dados. <a href="/clubs/{{ club.id }}/upload">Carregue fichas de jogo</a>.</div>{% else %}
+{% if not g.players %}<div class="empty">Sem dados.{% if not member_surface %} <a href="/clubs/{{ club.id }}/upload">Carregue fichas de jogo</a>.{% endif %}</div>{% else %}
 <p class="lede">Uma linha por jogador verificado, somando todos os escalões. Os jogadores que aparecem em mais de uma competição estão assinalados.</p>
 <div class="legend">
   <span>Minutos jogados: <span class="scale" aria-hidden="true"></span> 0 · metade · total dos minutos possíveis</span>
