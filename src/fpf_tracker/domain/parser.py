@@ -23,6 +23,10 @@ _KNOWN_ICONS = {
 }
 _IGNORED_ICONS = {"icon-start", "icon-end"}
 _STAMP = re.compile(r"^\s*(\d+)\s*'?\s*(?:\+\s*(\d+)\s*'?)?\s*$")
+# A live page links /Player/Logo/<id>; "save as complete page" rewrites that to <page>_files/<id>, "<id>(1)", "<id>.jpg".
+_PHOTO_ID = re.compile(r"/Player/Logo/(\d+)|_files/(\d+)(?:\(\d+\))?(?:\.[A-Za-z]+)?$")
+# Only the penalty marker is removed: any other suffix must keep failing the squad match and warn.
+_PENALTY = re.compile(r"\s*\(p\)$")
 
 
 def _cls(value: str) -> str:
@@ -100,14 +104,14 @@ def parse_fpf_html(data: bytes, source_name: str = "upload.html") -> ParsedMatch
                 if not name:
                     continue
                 src = (el.xpath('.//div[contains(@class,"photo")]/img/@src') or [""])[0]
-                pid = re.search(r"/Player/Logo/(\d+)", src)
+                pid = _PHOTO_ID.search(src)
                 goals = 0
                 gtxt = el.xpath(f'.//*[{_cls("icon-goal")}]/span')
                 if gtxt and _text(gtxt[0]).isdigit():
                     goals = int(_text(gtxt[0]))
                 target[side].append(RosterPlayer(
                     number=_text(num[0]), name=name, goalkeeper="(GR)" in raw_name,
-                    fpf_id=pid.group(1) if pid else None, roster_goals=goals,
+                    fpf_id=(pid.group(1) or pid.group(2)) if pid else None, roster_goals=goals,
                 ))
     if not found_lineups or not (starters["home"] or starters["away"]):
         raise MatchDataError("Not an FPF match report: starting lineups ('Equipas Iniciais') not found.")
@@ -151,7 +155,7 @@ def parse_fpf_html(data: bytes, source_name: str = "upload.html") -> ParsedMatch
             if ev.type == "goal":
                 rs = re.search(r"(\d+)\s*-\s*(\d+)", raw)
                 ev.running_score = (int(rs.group(1)), int(rs.group(2))) if rs else None
-                ev.scorer = _text(names[0]) if names else None
+                ev.scorer = _PENALTY.sub("", _text(names[0])) if names else None
             elif ev.type == "substitution":
                 i_el = bottom[0].xpath(f'.//*[{_cls("in")}]')
                 o_el = bottom[0].xpath(f'.//*[{_cls("out")}]')

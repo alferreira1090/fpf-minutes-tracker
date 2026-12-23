@@ -46,6 +46,20 @@ def test_bad_file_is_rejected_without_blocking_others(env):
     assert bad.status == "rejected" and good.status == "imported"
 
 
+def test_saved_page_photo_ids_join_live_ones_and_separate_namesakes(env):
+    db, sv, cid = env
+
+    def report(match_id, *players):
+        return build_page(home="Beta FC", away="Alfa Clube", match_id=match_id, date=f"0{match_id}/11/2026",
+                          home_starters=players, away_starters=[("1", "Alfa Um", 9)])
+
+    sv.import_file(cid, "live.html", report("1", ("9", "Beta Nove", 2009)))
+    sv.import_file(cid, "saved.html", report("2", ("9", "Beta Novo", "./J2_files/2009(1)"),
+                                             ("10", "Beta Nove", "./J2_files/3009")))
+    players = sorted((p["fpf_id"], p["display_name"]) for p in db.club_players(cid))
+    assert players == [("2009", "Beta Novo"), ("3009", "Beta Nove")]
+
+
 def test_call_up_evidence_is_kept_for_unused_substitutes(env):
     db, sv, cid = env
     m = sv.import_file(cid, "J1.html", scenario_basic()).match_id

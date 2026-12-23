@@ -58,7 +58,9 @@ def _player(p) -> str:
     gk = " (GR)" if len(p) > 3 and p[3] == "GR" else ""
     goals = p[4] if len(p) > 4 else 0
     gicon = f'<span class="icon icon-goal"><span>{goals}</span></span>' if goals else ""
-    img = f'<img src="/Player/Logo/{pid}" title="" alt="" />' if pid else '<img src="/Images/blank.png" alt="" />'
+    # An int is an FPF id on a live page; a str is used verbatim as the photo address.
+    src = pid if isinstance(pid, str) else f"/Player/Logo/{pid}" if pid else "/Images/blank.png"
+    img = f'<img src="{escape(src)}" title="" alt="" />'
     return f"""<div class="player col-md-4 col-sm-4 col-xs-4">
     <div class="photo">{img}<span class="icons">{gicon}</span></div>
     <strong>{num}</strong> {escape(name)}{gk}

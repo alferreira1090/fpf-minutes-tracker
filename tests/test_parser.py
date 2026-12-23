@@ -20,6 +20,21 @@ def test_rosters_carry_fpf_ids_and_goalkeepers():
     assert pm.starters["away"][7].roster_goals == 1
 
 
+@pytest.mark.parametrize("photo,expected", [
+    ("https://resultados.fpf.pt/Player/Logo/9999901", "9999901"),
+    ("./J1_files/9999901", "9999901"),
+    ("./J1_files/9999901(1)", "9999901"),
+    ("./J1_files/9999901.jpg", "9999901"),
+    ("./J1_files/9999901(2).png", "9999901"),
+    ("./J1_files/default-avatar.png", None),
+    ("./J1_files/9999901-team.png", None),
+    ("/Images/9999901.png", None),
+])
+def test_fpf_id_from_live_and_saved_photo_addresses(photo, expected):
+    page = build_page(home="A", away="B", home_starters=[("1", "A Um", photo)], away_starters=[("1", "B Um", 2)])
+    assert parse_fpf_html(page).starters["home"][0].fpf_id == expected
+
+
 def test_period_end_markers_and_events():
     pm = parse_fpf_html(scenario_basic())
     assert [(p.end_base, p.end_added) for p in pm.periods] == [(45, 0), (90, 3)]

@@ -36,6 +36,18 @@ def test_hand_checked_scenario_sums_to_11_times_T():
     assert p["Beta Reserva16"].status == SUB_USED
 
 
+def test_penalty_goals_are_credited_and_unknown_markers_still_warn():
+    comp = compute_match(page(score="3 - 0", first=[
+        ("goal", "10'", "1 - 0", "Casa S09 (p)"),
+        ("goal", "20'", "2 - 0", "Casa S09"),
+        ("goal", "30'", "3 - 0", "Casa S10 (x)"),
+    ]), "home")
+    p = by_name(comp)
+    assert (p["Casa S09"].goals, p["Casa S10"].goals, comp.goals_for) == (2, 0, 3)
+    unmatched = [w.message for w in comp.warnings if w.code == "scorer_not_in_squad"]
+    assert len(unmatched) == 1 and "Casa S10 (x)" in unmatched[0]
+
+
 def test_homonym_in_both_squads_is_attributed_by_state_and_score():
     comp = compute_match(parse_fpf_html(scenario_basic()), "away")
     hugo = by_name(comp)["Hugo Martins"]
