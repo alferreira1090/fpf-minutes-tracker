@@ -109,7 +109,7 @@ def test_upload_league_global_and_match_pages_render(client):
     r = upload(client, cid, scenario_basic(), scenario_basic(match_id="2", date="22/11/2026"), league="Sub-16")
     assert r.status_code == 200 and r.text.count("Importado") == 2
     league = client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"}).text
-    assert "Beta Dois" in league and "Hugo Martins" in league and "vs Alfa Clube" in league
+    assert "Beta Dois" in league and "Hugo Martins" in league and '<span class="opp">Alfa Clube</span>' in league
     assert 'title="Suplente não utilizado"' in league
     assert "Convocados que tiveram minutos" in league
     g = client.get(f"/clubs/{cid}/global").text
@@ -145,6 +145,41 @@ def test_player_tables_rank_by_minutes_in_each_scope(client):
     assert (9, "Beta Quinze") in sub16
     assert ranked_players("league?name=Sub-15")[0] == (1, "Beta Quinze")
     assert ranked_players("global")[0] == (1, "Beta Quinze")  # 65 + 93 minutes
+
+
+def test_competition_page_puts_totals_first_and_repeats_the_figures_for_phones(client):
+    cid = make_club(client)
+    home = [(str(i), f"Alfa {i:02}", 100 + i) for i in range(1, 12)]
+    eleven = [(str(i), f"Beta {i:02}", 200 + i) for i in range(1, 12)]
+    first = build_page(match_id="201", home="Alfa", away="Beta FC", date="01/10/2026", second_end="90'",
+                       home_starters=home, away_starters=eleven,
+                       away_subs=[("12", "Entrou", 212), ("13", "Ficou", 213)],
+                       second_events=[("sub", "70'", "Entrou", "Beta 01")])
+    second = build_page(match_id="202", home="Delta", away="Beta FC", date="08/10/2026", second_end="90'",
+                        home_starters=home, away_starters=eleven)
+    assert upload(client, cid, first, second, league="Sub-16").text.count("Importado") == 2
+
+    page = html.fromstring(client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"}).content)
+    table = page.xpath("//table[@data-sortable]")[0]
+    assert [th.text_content().strip() for th in table.xpath("./thead/tr/th")][:8] == [
+        "#", "Jogador", "Min", "%", "G", "A", "J", "C"]
+    assert [th.xpath("string(.//span[@class='opp'])")
+            for th in table.xpath("./thead/tr/th[@data-match]")] == ["Alfa", "Delta"]
+    cells = {tr[1].get("data-v"): tr.xpath("./td[@data-match]") for tr in table.xpath("./tbody/tr")}
+    assert [(td.get("data-v"), td.get("title")) for td in cells["Entrou"]] == [
+        ("20", "Suplente utilizado"), ("-1", "Não convocado")]
+    assert "in" in cells["Entrou"][0].get("class").split()
+    assert "unused" in cells["Ficou"][0].get("class").split()
+
+    players = page.xpath("//ol[@class='players']/li/details")
+    assert [(d.xpath("string(./summary/span[@class='who'])"), d.xpath("string(./summary/span/b)"))
+            for d in players] == [(tr[1].text_content(), tr[2].text_content().strip())
+                                  for tr in table.xpath("./tbody/tr")]
+    listed = {d.xpath("string(./summary/span[@class='who'])"):
+              [" ".join(li.text_content().split()) for li in d.xpath("./ul/li")] for d in players}
+    assert listed["Entrou"] == ["08/10 Delta não convocado", "01/10 Alfa entrou 20'"]
+    assert listed["Ficou"] == ["08/10 Delta não convocado", "01/10 Alfa não utilizado 0'"]
+    assert listed["Beta 01"] == ["08/10 Delta 90'", "01/10 Alfa 70'"]
 
 
 def test_global_minutes_heatmap_uses_available_minutes_and_callups(client):
@@ -187,7 +222,7 @@ def test_global_minutes_heatmap_uses_available_minutes_and_callups(client):
 
     league = client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"})
     row = html.fromstring(league.content).xpath("//tbody/tr[td[2][@data-v='Beta 01']]")[0]
-    assert cell_values(row[4]) == initial["Beta 01"][1]
+    assert cell_values(row[2]) == initial["Beta 01"][1]
 
     summary = client.get(f"/api/clubs/{cid}/summary").json()
     assert summary.keys() == {"leagues", "players", "indicators"}

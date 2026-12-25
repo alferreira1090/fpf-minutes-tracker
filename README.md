@@ -22,6 +22,10 @@ fpf-tracker                      # http://127.0.0.1:8000  (API docs: /api/docs)
 2. *Carregar jogos*: drop one or many saved FPF pages. Re-uploading the same match updates it (matched by FPF match id).
 3. Open the league views, *Resumo global*, *Jogos* (per-match audit, duration and event corrections) and *Identidades*.
 
+A league view shows player totals first, then one column per match. When the season is wider than the screen, the most
+recent matches are shown, with a button for the whole season. On a phone it is a ranked list of players; tap a player to
+see each match.
+
 ### Correcting a wrong report
 
 Open the match from *Jogos* and go to **Correções**. The uploaded report is never changed; every correction is listed
@@ -171,6 +175,10 @@ saw only the assigned club. Production held one club then, so isolation between 
 Match corrections (migration `004`, preview and production) run on admin deployment
 `dpl_HSucz76y2ar4D6idsAg5uXoCdNYJ`. Its predecessor `dpl_2tbom8qGCs3WvMTzrL1vaNg1SeNi` works with the migrated
 database but ignores corrections when it recalculates a match.
+
+The current league view runs on admin deployment `dpl_5VcV7923UZFpdDx1qnu1VLGsZAp5` and members deployment
+`dpl_3y4AMaaqVbwjrtjm9Bk2Y6A6SWw5`. To undo only the layout, roll back to `dpl_HSucz76y2ar4D6idsAg5uXoCdNYJ` (admin)
+and `dpl_AYAHkhHBLG5kWj3P5md2XS1kKHQG` (members); no database change is involved.
 
 Rollback: pause `fpf-minutes-members`, or set `fpf_viewer` to `NOLOGIN`. The admin deployment with member management
 is `dpl_DZGvQ68JJrYbZKaqFAzaE7sWTrse`; `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T` predates it and remains compatible with the

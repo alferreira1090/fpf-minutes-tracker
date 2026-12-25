@@ -18,6 +18,32 @@ document.querySelectorAll('table[data-sortable]').forEach(function (table) {
     });
   });
 });
+// Competition table: show the most recent matches that fit, with a control for the whole season.
+var matrix = document.querySelector('.matrix');
+if (matrix) {
+  var grid = matrix.querySelector('table');
+  var toggle = document.getElementById('all-matches');
+  var matches = grid.tHead.querySelectorAll('[data-match]').length;
+  var wholeSeason = false;
+  var hideOldest = function (count) {
+    Array.prototype.forEach.call(grid.rows, function (row) {
+      row.querySelectorAll('[data-match]').forEach(function (cell, i) { cell.hidden = i < count; });
+    });
+  };
+  var fit = function () {
+    if (!matrix.clientWidth) return; // the phone list is showing instead
+    hideOldest(0);
+    var hidden = 0;
+    while (hidden < matches - 1 && grid.offsetWidth > matrix.clientWidth) hideOldest(++hidden);
+    if (wholeSeason) hideOldest(0);
+    toggle.hidden = hidden === 0;
+    toggle.textContent = wholeSeason ? 'Mostrar só os jogos mais recentes'
+      : 'Mostrar toda a época (' + hidden + (hidden === 1 ? ' jogo oculto)' : ' jogos ocultos)');
+  };
+  toggle.addEventListener('click', function () { wholeSeason = !wholeSeason; fit(); });
+  window.addEventListener('resize', fit);
+  fit();
+}
 var dz = document.getElementById('dropzone');
 if (dz) {
   var input = dz.querySelector('input[type=file]');
