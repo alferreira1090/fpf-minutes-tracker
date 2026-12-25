@@ -48,7 +48,7 @@
   <summary>Corrigir um evento da ficha</summary>
   {% for e in c.events %}
   <div class="event">
-    <span class="mono">{{ e.when }}</span> {{ e.text }}
+    <span class="num">{{ e.when }}</span> {{ e.text }}
     {% if e.corrected %}<span class="tag">corrigido</span>{% else %}
     <details>
       <summary>Corrigir</summary>

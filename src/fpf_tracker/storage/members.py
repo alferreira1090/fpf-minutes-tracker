@@ -106,10 +106,10 @@ class MemberStats:
 
     def metric_rows(self, club_id: int, league: str | None = None) -> list[Row]:
         with self.db.connect() as c:
-            rows = c.execute("SELECT * FROM fpf_member.metric_rows(?, ?, ?)", (self.member_id, club_id, league)).fetchall()
+            rows = c.execute("SELECT * FROM fpf_member.metric_rows_v2(?, ?, ?)", (self.member_id, club_id, league)).fetchall()
         return [Row(**row) for row in rows]
 
     def match_infos(self, club_id: int, league: str | None = None) -> list[MatchInfo]:
         with self.db.connect() as c:
-            rows = c.execute("SELECT * FROM fpf_member.match_infos(?, ?, ?)", (self.member_id, club_id, league)).fetchall()
+            rows = c.execute("SELECT * FROM fpf_member.match_infos_v2(?, ?, ?)", (self.member_id, club_id, league)).fetchall()
         return [MatchInfo(**row) for row in rows]

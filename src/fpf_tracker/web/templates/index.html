@@ -2,18 +2,18 @@
 {% block body %}
 <h1>Os seus clubes</h1>
 {% if member_surface %}
-<p class="lede">Consulte minutos, convocatórias, golos e cartões por escalão, com o resumo global de cada clube a que tem acesso.</p>
+<p class="lede">Consulte minutos, convocatórias, golos e cartões por escalão, com o total de cada clube a que tem acesso.</p>
 {% else %}
-<p class="lede">Carregue as fichas de jogo da FPF guardadas em HTML e consulte minutos, convocatórias, golos e cartões por escalão, com o resumo global do clube.</p>
+<p class="lede">Carregue as fichas de jogo da FPF guardadas em HTML e consulte minutos, convocatórias, golos e cartões por escalão, com o total do clube.</p>
 {% endif %}
 {% if clubs %}
 <div class="grid">
   {% for c in clubs %}
   <div class="card">
     <h3><a href="/clubs/{{ c.id }}">{{ c.name }}</a></h3>
-    <div class="kv"><span>Jogos</span><span class="mono">{{ c.matches }}</span></div>
-    <div class="kv"><span>Escalões / ligas</span><span class="mono">{{ c.leagues }}</span></div>
-    <div class="kv"><span>Última atualização</span><span class="mono">{{ c.last_update[:10] if c.last_update else '—' }}</span></div>
+    <div class="kv"><span>Jogos</span><span class="num">{{ c.matches }}</span></div>
+    <div class="kv"><span>Escalões / ligas</span><span class="num">{{ c.leagues }}</span></div>
+    <div class="kv"><span>Última atualização</span><span class="num">{{ c.last_update[:10]|dmy if c.last_update else '—' }}</span></div>
   </div>
   {% endfor %}
 </div>

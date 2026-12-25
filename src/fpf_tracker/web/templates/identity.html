@@ -16,6 +16,6 @@
 {% else %}<p class="muted">Sem homónimos.</p>{% endif %}
 <h2>Jogadores em mais de uma competição</h2>
 {% if audit.multi_league %}
-<ul class="warns">{% for p in audit.multi_league %}<li><b>{{ p.display_name }}</b> <span class="muted small">{{ p.leagues|replace(',', ' · ') }}</span></li>{% endfor %}</ul>
+<ul class="warns">{% for p in audit.multi_league %}<li><b>{{ p.display_name }}</b> <span class="muted small">{{ p.leagues|replace(',', ', ') }}</span></li>{% endfor %}</ul>
 {% else %}<p class="muted">Nenhum.</p>{% endif %}
 {% endblock %}

@@ -49,23 +49,30 @@ def dashboard_router(stats_for_request: Callable[[Request], DashboardStats],
     def club_page(request: Request, club_id: int, stats: DashboardStats = stats_dep):
         club = need_club(stats, club_id)
         leagues = stats.leagues(club_id)
-        ind = metrics.indicators(stats.metric_rows(club_id))
+        summary = metrics.global_summary(stats.metric_rows(club_id), [lg["league"] for lg in leagues],
+                                         {lg["league"]: lg["matches"] for lg in leagues})
         per_league = {lg["league"]: metrics.indicators(stats.metric_rows(club_id, lg["league"])) for lg in leagues}
-        return templates.TemplateResponse(request, "club.html", {"club": club, "leagues": leagues,
-                                                                  "ind": ind, "per_league": per_league})
+        return templates.TemplateResponse(request, "club.html", {
+            "club": club, "leagues": leagues, "ind": summary["indicators"], "per_league": per_league,
+            "least": metrics.ranked(summary["players"], fewest=True)[:10], "player_count": len(summary["players"]),
+        })
 
     @router.get("/clubs/{club_id}/league", response_class=HTMLResponse)
-    def league_page(request: Request, club_id: int, name: str, stats: DashboardStats = stats_dep):
+    def league_page(request: Request, club_id: int, name: str, order: str = "", stats: DashboardStats = stats_dep):
         club = need_club(stats, club_id)
         matches = _league_matches(stats, club_id, name)
         rows = stats.metric_rows(club_id, name)
         table = metrics.league_table(rows, matches)
         problems = metrics.check_invariants(rows, {name: len(matches)})
-        return templates.TemplateResponse(request, "league.html", {"club": club, "leagues": stats.leagues(club_id),
-                                                                    "league": name, "t": table, "problems": problems})
+        fewest = order == "fewest"
+        return templates.TemplateResponse(request, "league.html", {
+            "club": club, "leagues": stats.leagues(club_id), "league": name, "t": table, "problems": problems,
+            "players": metrics.ranked(table["players"], fewest), "fewest": fewest,
+        })
 
     @router.get("/clubs/{club_id}/global", response_class=HTMLResponse)
-    def global_page(request: Request, club_id: int, scope: str = "", stats: DashboardStats = stats_dep):
+    def global_page(request: Request, club_id: int, scope: str = "", order: str = "",
+                    stats: DashboardStats = stats_dep):
         club = need_club(stats, club_id)
         leagues = stats.leagues(club_id)
         possible_by_league = {lg["league"]: lg["possible_minutes"] for lg in leagues}
@@ -73,8 +80,10 @@ def dashboard_router(stats_for_request: Callable[[Request], DashboardStats],
         summary = metrics.global_summary(rows, list(possible_by_league), {lg["league"]: lg["matches"] for lg in leagues})
         scope = scope if scope in possible_by_league else ""
         ind = metrics.indicators(stats.metric_rows(club_id, scope)) if scope else summary["indicators"]
+        fewest = order == "fewest"
         return templates.TemplateResponse(request, "global.html", {
             "club": club, "leagues": leagues, "g": summary, "ind": ind, "scope": scope,
+            "players": metrics.ranked(summary["players"], fewest), "fewest": fewest,
             "possible_by_league": possible_by_league, "possible_total": sum(possible_by_league.values()),
         })
 

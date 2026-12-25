@@ -278,7 +278,8 @@ class Database:
 
     # ---- derived inputs for the pure metrics layer ----------------------------------------------
     def metric_rows(self, club_id: int, league: str | None = None) -> list[Row]:
-        q = """SELECT p.player_id, pl.display_name, m.league, p.match_id, p.status, p.minutes, p.goals, p.yellows
+        q = """SELECT p.player_id, pl.display_name, m.league, p.match_id, p.status, p.minutes, p.goals, p.yellows,
+                      p.minute_in, p.minute_out, p.red
                FROM participations p JOIN players pl ON pl.id = p.player_id JOIN matches m ON m.id = p.match_id
                WHERE m.club_id = ?"""
         args: list = [club_id]
@@ -287,9 +288,11 @@ class Database:
             args.append(league)
         with self.connect() as c:
             rows = c.execute(q, args).fetchall()
-        return [Row(r["player_id"], r["display_name"], r["league"], r["match_id"], r["status"], r["minutes"], r["goals"], r["yellows"])
+        return [Row(r["player_id"], r["display_name"], r["league"], r["match_id"], r["status"], r["minutes"], r["goals"],
+                    r["yellows"], r["minute_in"], r["minute_out"], r["red"])
                 for r in rows]
 
     def match_infos(self, club_id: int, league: str | None = None) -> list[MatchInfo]:
-        return [MatchInfo(m["id"], m["league"], m["match_date"], m["opponent"], m["nominal"] + m["s1"] + m["s2"])
+        return [MatchInfo(m["id"], m["league"], m["match_date"], m["opponent"], m["nominal"] + m["s1"] + m["s2"],
+                          m["nominal"] // 2 + m["s1"])
                 for m in self.matches(club_id, league)]

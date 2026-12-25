@@ -3,11 +3,28 @@
 {% set nav = 'home' %}
 {% block title %}{{ club.name }} · FPF Minutos{% endblock %}
 {% block body %}
-<h1>{{ club.name }}</h1>
 {% if not leagues %}
+<h1>{{ club.name }}</h1>
 <div class="empty">Ainda não há jogos.{% if not member_surface %} <a class="btn" href="/clubs/{{ club.id }}/upload">Carregar a primeira ficha</a>{% endif %}</div>
 {% else %}
-<h2>Indicadores de utilização — todos os escalões</h2>
+<h1>Quem jogou menos</h1>
+<p class="lede">Minutos somados em todos os escalões, do menor para o maior.</p>
+<ol class="short">
+{% for _, p in least %}
+  <li>
+    <span class="who">{{ p.name }}</span>
+    <span class="total"><b>{{ p.minutes }}</b>'</span>
+    <ul>
+    {% for lg in p.leagues %}
+      {% set calls = p.callups_by_league[lg] %}
+      <li><span>{{ lg }}</span> <b>{{ p.minutes_by_league[lg] }}'</b> <span class="muted">em {{ calls }} convocatória{{ 's' if calls != 1 }}</span></li>
+    {% endfor %}
+    </ul>
+  </li>
+{% endfor %}
+</ol>
+<p><a href="/clubs/{{ club.id }}/global?order=fewest">Ver todos os {{ player_count }} jogadores</a></p>
+<h2>Utilização em todos os escalões</h2>
 {{ block(ind) }}
 <h2>Escalões e ligas</h2>
 <div class="grid">
@@ -15,10 +32,10 @@
   {% set li = per_league[lg.league] %}
   <div class="card">
     <h3><a href="/clubs/{{ club.id }}/league?name={{ lg.league|urlencode }}">{{ lg.league }}</a></h3>
-    <div class="kv"><span>Jogos analisados</span><span class="mono">{{ lg.matches }}</span></div>
-    <div class="kv"><span>Período</span><span class="mono">{{ lg.first|dmy }} – {{ lg.last|dmy }}</span></div>
-    <div class="kv"><span>Convocados com minutos</span><span class="mono">{{ li.with_minutes.value|pct }} ({{ li.with_minutes.numerator }}/{{ li.with_minutes.denominator }})</span></div>
-    <div class="kv"><span>Min. médios por suplente</span><span class="mono">{{ li.bench_minutes.value|mins }}</span></div>
+    <div class="kv"><span>Jogos analisados</span><span class="num">{{ lg.matches }}</span></div>
+    <div class="kv"><span>Período</span><span class="num">{{ lg.first|dmy }} – {{ lg.last|dmy }}</span></div>
+    <div class="kv"><span>Convocados com minutos</span><span class="num">{{ li.with_minutes.value|pct }} ({{ li.with_minutes.numerator }}/{{ li.with_minutes.denominator }})</span></div>
+    <div class="kv"><span>Min. médios por suplente</span><span class="num">{{ li.bench_minutes.value|mins }}</span></div>
   </div>
 {% endfor %}
 </div>

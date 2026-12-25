@@ -56,17 +56,6 @@ WARNING_TITLES = {
 }
 
 
-def heat(value: float | None, full: float | None) -> str:
-    """Red at 0, amber at half, green at the full duration (translucent so it works on the dark theme)."""
-    if value is None or not full:
-        return "transparent"
-    x = max(0.0, min(1.0, value / full))
-    red, amber, green = (224, 82, 82), (232, 176, 60), (56, 189, 120)
-    a, b, t = (red, amber, x * 2) if x < 0.5 else (amber, green, (x - 0.5) * 2)
-    r, g, bl = (round(a[i] + (b[i] - a[i]) * t) for i in range(3))
-    return f"rgba({r},{g},{bl},0.42)"
-
-
 def pct(v: float | None) -> str:
     return "N/D" if v is None else f"{v * 100:.1f}".replace(".", ",") + " %"
 
@@ -83,7 +72,7 @@ def dmy(iso: str) -> str:
 def _configure_templates(app: FastAPI, *, hosted: bool, member_surface: bool = False) -> Jinja2Templates:
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")   # autoescape is on for .html
-    templates.env.filters.update(pct=pct, mins=mins, dmy=dmy, heat=heat)
+    templates.env.filters.update(pct=pct, mins=mins, dmy=dmy)
     templates.env.globals.update(WARNING_TITLES=WARNING_TITLES, hosted=hosted,
                                  member_surface=member_surface, manage_members=False)
     app.state.templates = templates

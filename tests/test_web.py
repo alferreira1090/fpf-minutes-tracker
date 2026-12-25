@@ -113,7 +113,7 @@ def test_upload_league_global_and_match_pages_render(client):
     assert 'title="Suplente não utilizado"' in league
     assert "Convocados que tiveram minutos" in league
     g = client.get(f"/clubs/{cid}/global").text
-    assert "Resumo global" in g and "Beta Quinze" in g
+    assert "<h1>Total</h1>" in g and "Beta Quinze" in g
     m = client.get("/matches/1").text
     assert "Reconciliado" in m and "1023" in m
     assert client.get(f"/clubs/{cid}/matches").status_code == 200
@@ -168,8 +168,14 @@ def test_competition_page_puts_totals_first_and_repeats_the_figures_for_phones(c
     cells = {tr[1].get("data-v"): tr.xpath("./td[@data-match]") for tr in table.xpath("./tbody/tr")}
     assert [(td.get("data-v"), td.get("title")) for td in cells["Entrou"]] == [
         ("20", "Suplente utilizado"), ("-1", "Não convocado")]
-    assert "in" in cells["Entrou"][0].get("class").split()
-    assert "unused" in cells["Ficou"][0].get("class").split()
+
+    # The timeline: (class, fill) of the bar in each cell; on at 70' of 90' fills the last 20/90.
+    def bars(name):
+        return [[(i.get("class"), i.xpath("string(./b/@style)")) for i in td.xpath("./i")] for td in cells[name]]
+
+    assert bars("Entrou") == [[("bar", "left:77.8%;width:22.2%")], []]
+    assert bars("Beta 01")[0] == [("bar", "left:0.0%;width:77.8%")]
+    assert bars("Ficou") == [[("bar zero", "")], []]
 
     players = page.xpath("//ol[@class='players']/li/details")
     assert [(d.xpath("string(./summary/span[@class='who'])"), d.xpath("string(./summary/span/b)"))
@@ -177,12 +183,22 @@ def test_competition_page_puts_totals_first_and_repeats_the_figures_for_phones(c
                                   for tr in table.xpath("./tbody/tr")]
     listed = {d.xpath("string(./summary/span[@class='who'])"):
               [" ".join(li.text_content().split()) for li in d.xpath("./ul/li")] for d in players}
-    assert listed["Entrou"] == ["08/10 Delta não convocado", "01/10 Alfa entrou 20'"]
-    assert listed["Ficou"] == ["08/10 Delta não convocado", "01/10 Alfa não utilizado 0'"]
-    assert listed["Beta 01"] == ["08/10 Delta 90'", "01/10 Alfa 70'"]
+    assert listed["Entrou"] == ["08/10 Delta não convocado", "01/10 Alfa 20' entrou aos 70', até 90'"]
+    assert listed["Ficou"] == ["08/10 Delta não convocado", "01/10 Alfa 0' no banco, não utilizado"]
+    assert listed["Beta 01"] == ["08/10 Delta 90' 0'–90'", "01/10 Alfa 70' 0'–70'"]
+    strips = {d.xpath("string(./summary/span[@class='who'])"):
+              [i.get("class") for i in d.xpath("./summary/span[@class='strip']/i")] for d in players}
+    assert strips["Entrou"] == ["bar", "bar out"] and strips["Ficou"] == ["bar zero", "bar out"]
+
+    fewest = html.fromstring(client.get(f"/clubs/{cid}/league", params={"name": "Sub-16", "order": "fewest"}).content)
+    ordered = [(int(tr[0].text_content()), tr[1].text_content())
+               for tr in fewest.xpath("//table[@data-sortable]/tbody/tr")]
+    assert ordered[0][1] == "Ficou" and ordered[0][0] == len(ordered)  # keeps its most-minutes rank
+    assert [d.xpath("string(./summary/span[@class='who'])")
+            for d in fewest.xpath("//ol[@class='players']/li/details")] == [name for _, name in ordered]
 
 
-def test_global_minutes_heatmap_uses_available_minutes_and_callups(client):
+def test_total_page_shows_shares_of_available_minutes_and_callups(client):
     cid = make_club(client)
     home = [(str(i), f"Alfa {i:02}", 100 + i) for i in range(1, 12)]
     regulars = [(str(i), f"Beta {i:02}", 200 + i) for i in range(1, 12)]
@@ -199,7 +215,11 @@ def test_global_minutes_heatmap_uses_available_minutes_and_callups(client):
     assert upload(client, cid, second, third, league="Sub-16").text.count("Importado") == 2
 
     def cell_values(cell):
-        return cell.get("data-v"), cell.text_content().strip(), cell.xpath("string(./span/@style)")
+        text = " ".join(cell.text_content().split())
+        return cell.get("data-v"), text, [(i.get("class"), i.xpath("string(./b/@style)")) for i in cell.xpath("./i")]
+
+    def bar(width=None):
+        return [("bar", f"width:{width}%")] if width else [("bar zero", "")]
 
     def global_minutes(scope=""):
         response = client.get(f"/clubs/{cid}/global", params={"scope": scope})
@@ -208,36 +228,49 @@ def test_global_minutes_heatmap_uses_available_minutes_and_callups(client):
         return {row[1].text_content(): [cell_values(cell) for cell in row[3:6]]
                 for row in table.xpath("./tbody/tr")}
 
-    green = "background:rgba(56,189,120,0.42)"
-    amber = "background:rgba(232,176,60,0.42)"
-    red = "background:rgba(224,82,82,0.42)"
     initial = global_minutes()
     assert initial["Beta 01"] == [
-        ("90", "90", green), ("90", "90", amber), ("180", "180", "background:rgba(173,180,80,0.42)"),
+        ("90", "90", bar("100.0")), ("90", "90", bar("50.0")), ("180", "180", bar("66.7")),
     ]
     assert initial["Banco"] == [
-        ("0", "0 — Convocado, sem minutos", red), ("0", "0 — Não convocado", ""), ("0", "0", red),
+        ("0", "0 Convocado, sem minutos", bar()), ("0", "— Não convocado", []), ("0", "0", bar()),
     ]
     assert global_minutes("Sub-15") == initial
 
     league = client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"})
     row = html.fromstring(league.content).xpath("//tbody/tr[td[2][@data-v='Beta 01']]")[0]
-    assert cell_values(row[2]) == initial["Beta 01"][1]
+    assert row[2].text_content().strip() == initial["Beta 01"][1][1]
+
+    phone = html.fromstring(client.get(f"/clubs/{cid}/global").content).xpath("//ol[@class='players']/li/details")
+    banco = next(d for d in phone if d.xpath("string(./summary/span[@class='who'])") == "Banco")
+    assert [" ".join(li.text_content().split()) for li in banco.xpath("./ul/li")] == [
+        "Sub-15 0' 1 convocatória", "Sub-16 não convocado"]
+
+    # The overview lists the least played across competitions first, with each competition's call-ups.
+    overview = html.fromstring(client.get(f"/clubs/{cid}").content)
+    short = overview.xpath("//ol[@class='short']/li")
+    assert len(short) == 10
+    assert short[0].xpath("string(./span[@class='who'])") == "Banco"
+    assert [" ".join(li.text_content().split()) for li in short[0].xpath("./ul/li")] == ["Sub-15 0' em 1 convocatória"]
+    totals = [int(li.xpath("string(./span/b)")) for li in short]
+    assert totals == sorted(totals)
+    assert overview.xpath(f"//a[@href='/clubs/{cid}/global?order=fewest']")
+    reversed_total = html.fromstring(client.get(f"/clubs/{cid}/global", params={"order": "fewest"}).content)
+    assert reversed_total.xpath("string(//table[@data-sortable]/tbody/tr[1]/td[2])") == "Banco"
 
     summary = client.get(f"/api/clubs/{cid}/summary").json()
     assert summary.keys() == {"leagues", "players", "indicators"}
     player = next(p for p in summary["players"] if p["name"] == "Beta 01")
     assert player.keys() == {
         "player_id", "name", "minutes_by_league", "minutes", "goals", "yellows",
-        "appearances", "callups", "leagues", "multi_league", "matches_analysed",
+        "appearances", "callups", "leagues", "multi_league", "matches_analysed", "callups_by_league",
     }
     assert player["minutes_by_league"] == {"Sub-15": 90, "Sub-16": 90} and player["minutes"] == 180
 
     corrected = client.post("/matches/3/duration", data={"nominal": 90, "s1": 4, "s2": 6})
     assert "Corrigida pelo utilizador" in corrected.text
     assert global_minutes()["Beta 01"] == [
-        ("90", "90", green), ("90", "90", "background:rgba(232,171,61,0.42)"),
-        ("180", "180", "background:rgba(182,180,77,0.42)"),
+        ("90", "90", bar("100.0")), ("90", "90", bar("47.4")), ("180", "180", bar("64.3")),
     ]
 
 
@@ -247,7 +280,8 @@ def test_api_matches_pages(client):
     api = client.get(f"/api/clubs/{cid}/league", params={"name": "Sub-16"}).json()
     quinze = next(p for p in api["players"] if p["name"] == "Beta Quinze")
     assert quinze["minutes"] == 65 and quinze["goals"] == 1 and quinze["callups"] == 1
-    assert f">{quinze['minutes']}<" in client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"}).text.replace("<b>", ">").replace("</b>", "<")
+    page = html.fromstring(client.get(f"/clubs/{cid}/league", params={"name": "Sub-16"}).content)
+    assert page.xpath("//tbody/tr[td[2][@data-v='Beta Quinze']]/td[3]/@data-v") == [str(quinze["minutes"])]
     ind = client.get(f"/api/clubs/{cid}/indicators").json()
     assert ind["with_minutes"]["numerator"] == 16 and ind["with_minutes"]["denominator"] == 17
     assert ind["bench_minutes"]["numerator"] == 155 and ind["bench_minutes"]["denominator"] == 6

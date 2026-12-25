@@ -1,4 +1,5 @@
-from fpf_tracker.domain.metrics import SUB_UNUSED, SUB_USED, STARTER, MatchInfo, Row, check_invariants, global_summary, indicators, league_table
+from fpf_tracker.domain.metrics import (SUB_UNUSED, SUB_USED, STARTER, MatchInfo, Row, check_invariants, global_summary,
+                                        indicators, league_table, ranked)
 
 
 def R(pid, mid, status, minutes, league="L", goals=0, yellows=0):
@@ -49,6 +50,17 @@ def test_global_summary_consolidates_multi_league_players_and_matches_league_sum
     g = global_summary(rows, ["A", "B"], {"A": 1, "B": 1})
     p1 = next(p for p in g["players"] if p["player_id"] == 1)
     assert p1["multi_league"] and p1["minutes"] == 110 and p1["minutes_by_league"] == {"A": 90, "B": 20}
+    assert p1["callups_by_league"] == {"A": 1, "B": 1}
+
+
+def test_least_played_counts_every_competition_and_keeps_ties_in_name_order():
+    # P1 never played in A but plays a lot in B, so P2 (60 minutes, only A) is shorter of playing time.
+    rows = [R(1, 1, SUB_UNUSED, 0, "A"), R(1, 2, STARTER, 180, "B"), R(2, 1, SUB_USED, 60, "A"),
+            R(4, 1, SUB_UNUSED, 0, "A"), R(3, 1, SUB_UNUSED, 0, "A")]
+    players = global_summary(rows, ["A", "B"], {"A": 1, "B": 1})["players"]
+    assert [(rank, p["name"]) for rank, p in ranked(players, fewest=True)] == [
+        (3, "P3"), (4, "P4"), (2, "P2"), (1, "P1")]
+    assert [rank for rank, _ in ranked(players)] == [1, 2, 3, 4]
 
 
 def test_pooled_not_averaged():

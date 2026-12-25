@@ -30,7 +30,7 @@ fpf-tracker-migrate = "fpf_tracker.storage.migrate:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-fpf_tracker = ["storage/migrations/*.sql", "web/templates/*.html", "web/static/*"]
+fpf_tracker = ["storage/migrations/*.sql", "web/templates/*.html", "web/static/*.*", "web/static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

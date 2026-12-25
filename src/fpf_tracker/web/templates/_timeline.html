@@ -1,0 +1,27 @@
+{# A match drawn from kick-off to full time, filled over the stretch the player was on the pitch.
+   Decorative only: callers put the minutes and state in text beside it. #}
+{% macro match_bar(c, total, half=none) -%}
+  {%- if c is none -%}<i class="bar out" aria-hidden="true"></i>
+  {%- else -%}<i class="bar{{ ' zero' if not c.minutes }}" aria-hidden="true">
+    {%- if c.minutes %}<b style="left:{{ '%.1f'|format(100 * c.minute_in / total) }}%;width:{{ '%.1f'|format(100 * c.minutes / total) }}%"></b>{% endif -%}
+    {%- if half is not none %}<s style="left:{{ '%.1f'|format(100 * half / total) }}%"></s>{% endif -%}
+  </i>
+  {%- endif -%}
+{%- endmacro %}
+
+{# Minutes played as a proportion of the minutes available. #}
+{% macro share_bar(value, full) -%}
+<i class="bar{{ ' zero' if not value }}" aria-hidden="true">{% if value and full %}<b style="width:{{ '%.1f'|format(100 * value / full) }}%"></b>{% endif %}</i>
+{%- endmacro %}
+
+{% macro cards(yellows, red) -%}
+  {%- if yellows %}{% for _ in range(yellows) %}<u class="yc" aria-hidden="true"></u>{% endfor %}<span class="sr-only">, {{ yellows }} amarelo{{ 's' if yellows > 1 }}</span>{% endif -%}
+  {%- if red %}<u class="rc" aria-hidden="true"></u><span class="sr-only">, vermelho</span>{% endif -%}
+{%- endmacro %}
+
+{% macro order_links(url, fewest) -%}
+<nav class="order" aria-label="Ordem dos jogadores">
+  <a href="{{ url }}"{% if not fewest %} aria-current="true"{% endif %}>Mais minutos</a>
+  <a href="{{ url }}{{ '&' if '?' in url else '?' }}order=fewest"{% if fewest %} aria-current="true"{% endif %}>Menos minutos</a>
+</nav>
+{%- endmacro %}

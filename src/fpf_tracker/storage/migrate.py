@@ -15,6 +15,8 @@ _MEMBER_FUNCTIONS = (
     "leagues(bigint, bigint)",
     "metric_rows(bigint, bigint, text)",
     "match_infos(bigint, bigint, text)",
+    "metric_rows_v2(bigint, bigint, text)",
+    "match_infos_v2(bigint, bigint, text)",
 )
 
 

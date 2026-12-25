@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
+import pytest
+from psycopg.errors import InsufficientPrivilege
 from starlette.testclient import TestClient
 
 from .fpf_fixture import scenario_basic
@@ -87,6 +89,14 @@ def test_member_dashboard_matches_owner_without_exposing_other_clubs(monkeypatch
                              ("POST", f"/clubs/{club}/upload/batches"), ("PUT", f"/clubs/{club}/upload/batches/1/files/1/chunks/0"),
                              ("POST", "/matches/1/duration"), ("POST", "/matches/1/duration/clear")):
             assert one.request(method, path, headers={"Origin": MEMBER_ORIGIN}).status_code == 404
+        # The previously deployed members' code still calls the old functions, so they must keep answering.
+        with member_db.connect() as c:
+            assert c.execute("SELECT * FROM fpf_member.metric_rows(?, ?, ?)", (first_member, club, None)).fetchall()
+            assert c.execute("SELECT * FROM fpf_member.match_infos(?, ?, ?)", (first_member, club, None)).fetchall()
+        # The new ones are not executable by everyone: the admin role was never granted them.
+        for function in ("metric_rows_v2", "match_infos_v2"):
+            with pytest.raises(InsufficientPrivilege), admin_db.connect() as c:
+                c.execute(f"SELECT * FROM fpf_member.{function}(?, ?, ?)", (first_member, club, None))
         ingest.correct_duration(admin_db.matches(club)[0]["id"], 90, 0, 5)
         stats = one.get(f"/api/clubs/{club}/summary").json()
         assert sum(p["minutes"] for p in stats["players"]) == 1045

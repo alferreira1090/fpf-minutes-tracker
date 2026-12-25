@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% from "_indicators.html" import block %}
+{% from "_timeline.html" import match_bar, cards, order_links %}
 {% set nav = 'league' %}
 {% block title %}{{ league }} · {{ club.name }}{% endblock %}
 {% block body %}
 <h1>{{ league }}</h1>
-<p class="lede">{{ t.matches|length }} jogo(s) analisado(s) · {{ t.possible }} minutos possíveis por jogador.<span class="wide-only"> Clique num cabeçalho para ordenar.</span></p>
+<p class="lede">{{ t.matches|length }} jogo(s), {{ t.possible }} minutos possíveis por jogador.<span class="wide-only"> Clique num cabeçalho para ordenar.</span></p>
 {% if problems %}<div class="banner bad"><b>Inconsistências nas contagens:</b> {{ problems|join('; ') }}</div>{% endif %}
+{{ order_links('/clubs/%d/league?name=%s'|format(club.id, league|urlencode), fewest) }}
 <div class="legend wide-only">
-  <span>Minutos por jogo: <span class="scale"></span> 0 · metade · duração total</span>
-  <span><span class="mark in"></span> suplente utilizado</span>
-  <span><span class="mark unused">0</span> convocado, não utilizado</span>
+  <span><i class="bar key"><b style="left:25%;width:75%"></b></i> em campo, entre o início e o fim do jogo</span>
+  <span><i class="bar key zero"></i> convocado, não utilizado</span>
   <span><span class="none">—</span> não convocado</span>
-  <span>Min minutos · % dos possíveis · G golos · A amarelos · J jogos com minutos · C convocatórias</span>
+  <span>Min: minutos. %: dos possíveis. G: golos. A: amarelos. J: jogos com minutos. C: convocatórias.</span>
 </div>
 <div class="matrix-bar wide-only"><button type="button" class="ghost" id="all-matches" hidden></button></div>
 <div class="table-wrap matrix">
@@ -25,57 +26,66 @@
   {% for m in t.matches -%}
   <th class="m" data-match title="{{ m.opponent }} · {{ m.date|dmy }} · {{ m.duration }} min">
     {%- if not member_surface %}<a href="/matches/{{ m.id }}">{% endif -%}
-    <span class="opp">{{ m.opponent }}</span><span class="day mono">{{ (m.date|dmy)[:5] }}</span>
+    <span class="opp">{{ m.opponent }}</span><span class="day">{{ (m.date|dmy)[:5] }}</span>
     {%- if not member_surface %}</a>{% endif -%}
   </th>{% endfor %}
 </tr></thead>
 <tbody>
-{% for p in t.players %}
+{% for rank, p in players %}
 <tr>
-  <td class="rank num">{{ loop.index }}</td>
+  <td class="rank num">{{ rank }}</td>
   <td class="name" data-v="{{ p.name }}">{{ p.name }}</td>
-  <td class="num" data-v="{{ p.minutes }}"><span class="cell" style="background:{{ p.minutes|heat(p.possible) }}"><b>{{ p.minutes }}</b></span></td>
+  <td class="num total" data-v="{{ p.minutes }}">{{ p.minutes }}</td>
   <td class="num" data-v="{{ p.pct or 0 }}">{{ p.pct|pct }}</td>
-  <td class="num" data-v="{{ p.goals }}">{% if p.goals %}<span class="pill-g">{{ p.goals }}</span>{% else %}0{% endif %}</td>
-  <td class="num" data-v="{{ p.yellows }}">{% if p.yellows %}<span class="pill-y">{{ p.yellows }}</span>{% else %}0{% endif %}</td>
+  <td class="num" data-v="{{ p.goals }}">{{ p.goals }}</td>
+  <td class="num" data-v="{{ p.yellows }}">{{ p.yellows }}{% if p.yellows %}<u class="yc" aria-hidden="true"></u>{% endif %}</td>
   <td class="num" data-v="{{ p.appearances }}">{{ p.appearances }}</td>
   <td class="num" data-v="{{ p.callups }}">{{ p.callups }}</td>
   {% for m in t.matches %}
     {% set c = p.cells.get(m.id) %}
-    {% if c is none %}<td class="m c none" data-match data-v="-1" title="Não convocado">—</td>
+    {% if c is none %}<td class="m none" data-match data-v="-1" title="Não convocado">—</td>
     {% else %}
-    {% set came_on = c.status == 'Suplente utilizado' %}{% set unused = c.status == 'Suplente não utilizado' %}
-    <td class="m c mono{{ ' in' if came_on }}{{ ' unused' if unused }}" data-match data-v="{{ c.minutes }}" title="{{ c.status }}"><span class="cell" style="background:{{ c.minutes|heat(m.duration) }}">{{ c.minutes }}</span>{% if came_on or unused %}<span class="sr-only">, {{ c.status|lower }}</span>{% endif %}</td>
+    <td class="m num" data-match data-v="{{ c.minutes }}" title="{{ c.status }}">{{ c.minutes }}{{ match_bar(c, m.duration) }}
+      {%- if c.status == 'Suplente utilizado' %}<span class="sr-only">, entrou aos {{ c.minute_in }}'</span>
+      {%- elif c.status == 'Suplente não utilizado' %}<span class="sr-only">, suplente não utilizado</span>{% endif %}</td>
     {% endif %}
   {% endfor %}
 </tr>
 {% endfor %}
 </tbody></table></div>
 <ol class="players">
-{% for p in t.players %}
+{% for rank, p in players %}
 <li><details>
   <summary>
-    <span class="pos mono">{{ loop.index }}</span>
+    <span class="pos">{{ rank }}</span>
     <span class="who">{{ p.name }}</span>
-    <span class="cell mono" style="background:{{ p.minutes|heat(p.possible) }}"><b>{{ p.minutes }}</b>'</span>
-    <span class="share mono">{{ p.pct|pct }}</span>
+    <span class="total"><b>{{ p.minutes }}</b>'</span>
+    <span class="strip">{% for m in t.matches %}{{ match_bar(p.cells.get(m.id), m.duration) }}{% endfor %}</span>
+    <span class="meta"><span>{{ p.appearances }} de {{ t.matches|length }} jogos</span><span>{{ p.pct|pct }} do tempo</span></span>
   </summary>
-  <p class="stats">Golos {{ p.goals }} · Amarelos {{ p.yellows }} · Jogos com minutos {{ p.appearances }} · Convocatórias {{ p.callups }}</p>
+  <p class="stats"><span>Golos {{ p.goals }}</span> <span>Amarelos {{ p.yellows }}</span> <span>Jogos com minutos {{ p.appearances }}</span> <span>Convocatórias {{ p.callups }}</span></p>
   <ul>
   {% for m in t.matches|reverse %}
     {% set c = p.cells.get(m.id) %}
     <li>
-      <span class="day mono">{{ (m.date|dmy)[:5] }}</span>
-      <span class="opp">{% if member_surface %}{{ m.opponent }}{% else %}<a href="/matches/{{ m.id }}">{{ m.opponent }}</a>{% endif %}</span>
-      {% if c is none %}<span class="state">não convocado</span>
-      {%- else %}{% if c.status != 'Titular' %}<span class="state">{{ 'não utilizado' if c.status == 'Suplente não utilizado' else 'entrou' }}</span> {% endif %}<span class="cell mono" style="background:{{ c.minutes|heat(m.duration) }}">{{ c.minutes }}'</span>
-      {%- endif %}
+      <span class="day">{{ (m.date|dmy)[:5] }}</span>
+      <span class="opp">{% if member_surface %}{{ m.opponent }}{% else %}<a href="/matches/{{ m.id }}">{{ m.opponent }}</a>{% endif %}
+        {%- if c and c.goals %} <b class="goals">{{ c.goals }} golo{{ 's' if c.goals > 1 }}</b>{% endif %}
+        {%- if c %}{{ cards(c.yellows, c.red) }}{% endif %}</span>
+      <span class="total">{% if c %}{{ c.minutes }}'{% endif %}</span>
+      {{ match_bar(c, m.duration, m.half_end) }}
+      <span class="state">
+        {%- if c is none %}não convocado
+        {%- elif c.status == 'Suplente não utilizado' %}no banco, não utilizado
+        {%- elif c.status == 'Suplente utilizado' %}entrou aos {{ c.minute_in }}', até {{ c.minute_out }}'
+        {%- else %}{{ c.minute_in }}'–{{ c.minute_out }}'{% endif -%}
+      </span>
     </li>
   {% endfor %}
   </ul>
 </details></li>
 {% endfor %}
 </ol>
-<h2>Indicadores de utilização — {{ league }}</h2>
+<h2>Utilização em {{ league }}</h2>
 {{ block(t.indicators) }}
 {% endblock %}
