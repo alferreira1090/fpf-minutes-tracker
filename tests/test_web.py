@@ -246,15 +246,20 @@ def test_total_page_shows_shares_of_available_minutes_and_callups(client):
     assert [" ".join(li.text_content().split()) for li in banco.xpath("./ul/li")] == [
         "Sub-15 0' 1 convocatória", "Sub-16 não convocado"]
 
-    # The overview lists the least played across competitions first, with each competition's call-ups.
-    overview = html.fromstring(client.get(f"/clubs/{cid}").content)
-    short = overview.xpath("//ol[@class='short']/li")
-    assert len(short) == 10
-    assert short[0].xpath("string(./span[@class='who'])") == "Banco"
-    assert [" ".join(li.text_content().split()) for li in short[0].xpath("./ul/li")] == ["Sub-15 0' em 1 convocatória"]
-    totals = [int(li.xpath("string(./span/b)")) for li in short]
-    assert totals == sorted(totals)
-    assert overview.xpath(f"//a[@href='/clubs/{cid}/global?order=fewest']")
+    # The overview lists every player, most minutes across competitions first, or fewest on request.
+    def roster(**params):
+        items = html.fromstring(client.get(f"/clubs/{cid}", params=params).content).xpath("//ol[@class='roster']/li")
+        return [(li.xpath("string(./span[@class='who'])"), int(li.xpath("string(./span/b)")),
+                 [" ".join(row.text_content().split()) for row in li.xpath("./ul/li")]) for li in items]
+
+    most, fewest = roster(), roster(order="fewest")
+    everyone = {row[1].text_content() for row in html.fromstring(client.get(f"/clubs/{cid}/global").content)
+                .xpath("//table[@data-sortable]/tbody/tr")}
+    assert {name for name, _, _ in most} == {name for name, _, _ in fewest} == everyone and len(everyone) > 10
+    assert [total for _, total, _ in most] == sorted((total for _, total, _ in most), reverse=True)
+    assert [total for _, total, _ in fewest] == sorted(total for _, total, _ in fewest)
+    assert most[0][1] == 180 and most[0][2] == ["Sub-15 90' em 1 convocatória", "Sub-16 90' em 1 convocatória"]
+    assert fewest[0] == ("Banco", 0, ["Sub-15 0' em 1 convocatória"])
     reversed_total = html.fromstring(client.get(f"/clubs/{cid}/global", params={"order": "fewest"}).content)
     assert reversed_total.xpath("string(//table[@data-sortable]/tbody/tr[1]/td[2])") == "Banco"
 

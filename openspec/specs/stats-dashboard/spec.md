@@ -135,17 +135,6 @@ On narrow screens the competition view SHALL replace the table with a list of pl
 - **WHEN** the user opens a player who missed one match, was unused in another and came on in a third
 - **THEN** all matches are listed and those three are each shown differently
 
-### Requirement: Players short of playing time
-The club overview SHALL lead with the players who have played least, ordered by total minutes across all the club's competitions, fewest first, ties broken by name. It SHALL show the ten with the fewest minutes, or every player when there are fewer, each with total minutes and, for every competition that called them up, the minutes and call-ups there. It SHALL lead to the full list in the same order.
-
-#### Scenario: Playing in another age group
-- **WHEN** a player has 0 minutes in Sub-15 and 180 in Sub-16, and another has 60 minutes in Sub-15 only
-- **THEN** the second player is listed before the first, and each competition's minutes and call-ups are shown
-
-#### Scenario: Following the full list
-- **WHEN** the user asks for every player from the overview
-- **THEN** the total page opens with the fewest minutes first
-
 ### Requirement: Fewest minutes first
 The competition view and the total page SHALL let the user order players by minutes, fewest first or most first, with most first as the default. Each player SHALL keep their most-minutes rank in either order. The choice SHALL work on phones and without scripting.
 
@@ -243,3 +232,14 @@ The table SHALL show each competition's minutes as a proportion of the sum of th
 #### Scenario: Indicator scope does not filter the table
 - **WHEN** the user selects one competition in **Âmbito**
 - **THEN** all competition and total minutes cells are unchanged
+
+### Requirement: Playing time on the overview
+The club overview SHALL lead with every player, ordered by total minutes across all the club's competitions, most first by default, ties broken by name. It SHALL show each player's total minutes and, for every competition that called them up, the minutes and call-ups there. It SHALL let the user order the list fewest first or most first, without scripting.
+
+#### Scenario: Default order
+- **WHEN** a player has 180 minutes across two competitions and another has 90 in one
+- **THEN** the first is listed before the second, and each competition's minutes and call-ups are shown
+
+#### Scenario: Looking for who played least
+- **WHEN** the user chooses fewest first
+- **THEN** the players with the least minutes come first and every player is still listed

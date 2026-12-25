@@ -20,12 +20,12 @@ fpf-tracker                      # http://127.0.0.1:8000  (API docs: /api/docs)
 
 1. Create a club (name as it appears on the FPF site, e.g. `Fc Famalicão`).
 2. *Carregar jogos*: drop one or many saved FPF pages. Re-uploading the same match updates it (matched by FPF match id).
-3. Open *Visão geral* (who has played least, across all competitions), the league views, *Total*, *Jogos* (per-match
+3. Open *Visão geral* (every player's minutes across all competitions), the league views, *Total*, *Jogos* (per-match
    audit, duration and event corrections) and *Identidades*.
 
 A league view shows player totals first, then one column per match. When the season is wider than the screen, the most
 recent matches are shown, with a button for the whole season. On a phone it is a ranked list of players; tap a player to
-see each match. League views and *Total* can be ordered by most or fewest minutes. Each match is drawn as a bar from
+see each match. *Visão geral*, league views and *Total* can be ordered by most or fewest minutes. Each match is drawn as a bar from
 kick-off to full time, filled over the time the player was on the pitch.
 
 The pages use Archivo, served by the app from `web/static/fonts/` (SIL Open Font License, `OFL.txt` beside the files).
@@ -184,6 +184,10 @@ The playing-time design (migration `005`, preview and production) runs on admin 
 `dpl_5FsTv2MREc22B8hZA8jLDpL4mRDQ` and members deployment `dpl_69PJqHvU8PT4mpiMcNytB4sG1BF3`. The migration only adds
 members' read functions, so the previous deployments, `dpl_5VcV7923UZFpdDx1qnu1VLGsZAp5` (admin) and
 `dpl_3y4AMaaqVbwjrtjm9Bk2Y6A6SWw5` (members), still work as rollback targets.
+
+The overview that lists every player, most minutes first, runs on admin deployment `dpl_7Si5b5CBXwNJ8cLxD4ayUhHHVHgy`
+and members deployment `dpl_FEnkmMToTVvxmLRrFCJ7DwiWVHTp`; the two playing-time design deployments above are its
+rollback targets.
 
 Rollback: pause `fpf-minutes-members`, or set `fpf_viewer` to `NOLOGIN`. The admin deployment with member management
 is `dpl_DZGvQ68JJrYbZKaqFAzaE7sWTrse`; `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T` predates it and remains compatible with the

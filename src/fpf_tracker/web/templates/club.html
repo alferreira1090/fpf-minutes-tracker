@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_indicators.html" import block %}
+{% from "_timeline.html" import order_links %}
 {% set nav = 'home' %}
 {% block title %}{{ club.name }} · FPF Minutos{% endblock %}
 {% block body %}
@@ -7,10 +8,11 @@
 <h1>{{ club.name }}</h1>
 <div class="empty">Ainda não há jogos.{% if not member_surface %} <a class="btn" href="/clubs/{{ club.id }}/upload">Carregar a primeira ficha</a>{% endif %}</div>
 {% else %}
-<h1>Quem jogou menos</h1>
-<p class="lede">Minutos somados em todos os escalões, do menor para o maior.</p>
-<ol class="short">
-{% for _, p in least %}
+<h1>Minutos</h1>
+<p class="lede">Minutos de cada jogador, somados em todos os escalões.</p>
+{{ order_links('/clubs/%d'|format(club.id), fewest) }}
+<ol class="roster">
+{% for _, p in players %}
   <li>
     <span class="who">{{ p.name }}</span>
     <span class="total"><b>{{ p.minutes }}</b>'</span>
@@ -23,7 +25,6 @@
   </li>
 {% endfor %}
 </ol>
-<p><a href="/clubs/{{ club.id }}/global?order=fewest">Ver todos os {{ player_count }} jogadores</a></p>
 <h2>Utilização em todos os escalões</h2>
 {{ block(ind) }}
 <h2>Escalões e ligas</h2>
