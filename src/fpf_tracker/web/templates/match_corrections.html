@@ -1,0 +1,111 @@
+{% set action = '/matches/%d/corrections' % m.id %}
+{% macro player_select(name, label, chosen=none, empty=none) %}
+<div><label>{{ label }}
+  <select name="{{ name }}" {% if empty is none %}required{% endif %}>
+    <option value="">{{ empty if empty is not none else '— escolher —' }}</option>
+    {% for number, player in c.players %}<option value="{{ player }}" {% if player == chosen %}selected{% endif %}>{{ number }} · {{ player }}</option>{% endfor %}
+  </select></label></div>
+{% endmacro %}
+{% macro time_fields(period=2, minute=none, added=0, required=true) %}
+<div><label>Parte
+  <select name="period"><option value="1" {% if period == 1 %}selected{% endif %}>1.ª</option><option value="2" {% if period != 1 %}selected{% endif %}>2.ª</option></select></label></div>
+<div><label>Minuto (como na ficha)
+  <input type="number" name="minute" min="0" max="150" value="{{ minute if minute is not none else '' }}" {% if required %}required{% endif %} style="width:6rem"></label></div>
+<div><label>Compensação
+  <input type="number" name="added" min="0" max="30" value="{{ added or '' }}" style="width:5rem"></label></div>
+{% endmacro %}
+{% macro form(kind, target='') %}
+<form method="post" action="{{ action }}" class="inline">
+  <input type="hidden" name="seen" value="{{ c.seen }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="target" value="{{ target }}">
+  {{ caller() }}
+</form>
+{% endmacro %}
+
+<h2 id="correcoes">Correções</h2>
+{% if c.held %}
+<div class="banner warn"><b>Correções por rever.</b> A ficha mudou desde que foram feitas, por isso não estão aplicadas.
+  <form method="post" action="{{ action }}/apply" class="inline"><button type="submit">Aplicar à ficha atual</button></form>
+  <form method="post" action="{{ action }}/discard" class="inline"><button type="submit" class="ghost">Descartar todas</button></form>
+</div>
+{% endif %}
+{% if c['items'] %}
+<div class="table-wrap"><table>
+  <thead><tr><th class="l">Na ficha</th><th class="l">Correção</th><th></th></tr></thead>
+  <tbody>
+  {% for item in c['items'] %}
+  <tr>
+    <td class="l">{{ item.before or '—' }}</td>
+    <td class="l">{{ item.after or 'Evento anulado' }}</td>
+    <td class="c"><form method="post" action="{{ action }}/{{ item.id }}/delete"><button type="submit" class="ghost">Remover</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">Sem correções: os valores são os da ficha.</p>{% endif %}
+
+{% if not c.held %}
+<details>
+  <summary>Corrigir um evento da ficha</summary>
+  {% for e in c.events %}
+  <div class="event">
+    <span class="mono">{{ e.when }}</span> {{ e.text }}
+    {% if e.corrected %}<span class="tag">corrigido</span>{% else %}
+    <details>
+      <summary>Corrigir</summary>
+      {% if e.type == 'substitution' %}
+        {% call form('substitution', e.index) %}
+          {{ player_select('out_name', 'Sai', e.event.out_name) }}
+          {{ player_select('in_name', 'Entra', e.event.in_name, 'sem registo') }}
+          {{ time_fields(e.event.period, e.event.base, e.event.added) }}
+          <button type="submit">Guardar</button>
+        {% endcall %}
+      {% elif e.type == 'goal' %}
+        {% call form('goal', e.index) %}
+          {{ player_select('player', 'Marcador', e.event.scorer, 'nenhum jogador do clube') }}
+          <button type="submit">Guardar</button>
+        {% endcall %}
+      {% else %}
+        {% call form('red' if e.type == 'red' else 'yellow', e.index) %}
+          {{ player_select('player', 'Jogador', e.event.player) }}
+          {{ time_fields(e.event.period, e.event.base, e.event.added, e.type == 'red') }}
+          <button type="submit">Guardar como {{ 'vermelho' if e.type == 'red' else 'amarelo' }}</button>
+        {% endcall %}
+      {% endif %}
+      {% if e.type != 'goal' %}
+        {% call form('remove', e.index) %}<button type="submit" class="ghost">Anular este evento</button>{% endcall %}
+      {% endif %}
+    </details>
+    {% endif %}
+  </div>
+  {% else %}<p class="muted">A ficha não tem eventos do clube.</p>{% endfor %}
+</details>
+
+<details>
+  <summary>Acrescentar um evento</summary>
+  <h3>Substituição</h3>
+  {% call form('substitution') %}
+    {{ player_select('out_name', 'Sai') }}
+    {{ player_select('in_name', 'Entra', none, 'sem registo') }}
+    {{ time_fields() }}
+    <button type="submit">Acrescentar substituição</button>
+  {% endcall %}
+  <h3>Golo</h3>
+  {% call form('goal') %}
+    {{ player_select('player', 'Marcador') }}
+    {{ time_fields(required=false) }}
+    <button type="submit">Acrescentar golo</button>
+  {% endcall %}
+  <h3>Cartão amarelo</h3>
+  {% call form('yellow') %}
+    {{ player_select('player', 'Jogador') }}
+    {{ time_fields(required=false) }}
+    <button type="submit">Acrescentar amarelo</button>
+  {% endcall %}
+  <h3>Cartão vermelho</h3>
+  {% call form('red') %}
+    {{ player_select('player', 'Jogador') }}
+    {{ time_fields() }}
+    <button type="submit">Acrescentar vermelho</button>
+  {% endcall %}
+</details>
+{% endif %}

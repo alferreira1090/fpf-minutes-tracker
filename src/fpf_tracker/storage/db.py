@@ -43,6 +43,9 @@ CREATE INDEX IF NOT EXISTS ix_part_match ON participations(match_id);
 CREATE TABLE IF NOT EXISTS identity_events(
   id INTEGER PRIMARY KEY, club_id INTEGER NOT NULL, match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   player_id INTEGER NOT NULL, action TEXT NOT NULL, note TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS match_corrections(
+  match_id INTEGER PRIMARY KEY REFERENCES matches(id) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL, items_json TEXT NOT NULL);
 """
 
 
@@ -207,8 +210,22 @@ class Database:
                        pr.goals, pr.own_goals, pr.yellows, int(pr.red), int(pr.goalkeeper)))
         return match_id
 
+    # ---- owner corrections -------------------------------------------------------------------
+    def corrections(self, c, match_id: int) -> tuple[str, list[dict]] | None:
+        r = c.execute("SELECT fingerprint, items_json FROM match_corrections WHERE match_id = ?", (match_id,)).fetchone()
+        return (r["fingerprint"], json.loads(r["items_json"])) if r else None
+
+    def set_corrections(self, c, match_id: int, fingerprint: str, items: list[dict]) -> None:
+        if not items:
+            c.execute("DELETE FROM match_corrections WHERE match_id = ?", (match_id,))
+            return
+        c.execute("""INSERT INTO match_corrections(match_id, fingerprint, items_json) VALUES (?,?,?)
+                     ON CONFLICT(match_id) DO UPDATE SET fingerprint = excluded.fingerprint, items_json = excluded.items_json""",
+                  (match_id, fingerprint, json.dumps(items, ensure_ascii=False)))
+
     def matches(self, club_id: int, league: str | None = None) -> list[dict]:
-        q = "SELECT * FROM matches WHERE club_id = ?"
+        q = """SELECT *, EXISTS(SELECT 1 FROM match_corrections x WHERE x.match_id = matches.id) AS has_corrections
+               FROM matches WHERE club_id = ?"""
         args: list = [club_id]
         if league:
             q += " AND league = ?"

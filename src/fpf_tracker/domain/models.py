@@ -39,7 +39,7 @@ class RosterPlayer:
 @dataclass
 class Event:
     period: int            # 1-based index of the timeline block
-    base: int              # stamp minute, e.g. 75 in "75'" or 90 in "90' + 3'"
+    base: int | None       # stamp minute, e.g. 75 in "75'" or 90 in "90' + 3'"; None only for corrections without one
     added: int             # stoppage part, e.g. 3 in "90' + 3'"
     type: str              # goal | substitution | yellow | double_yellow | red | unknown
     icon: str
@@ -49,6 +49,7 @@ class Event:
     player: str | None = None
     in_name: str | None = None
     out_name: str | None = None
+    corrected: bool = False    # entered by the owner, see corrections.py
 
 
 @dataclass

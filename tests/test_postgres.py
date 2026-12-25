@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import InsufficientPrivilege
 
+from fpf_tracker.domain.corrections import build_event
 from fpf_tracker.services.ingest import IngestService
 from fpf_tracker.storage.postgres import PostgresDatabase, PostgresReportStore
 from fpf_tracker.web.app import create_app
@@ -78,6 +79,28 @@ def test_overlapping_uploads_preserve_one_complete_corrected_match(postgres_url)
     with db.connect() as c:
         audits = c.execute("SELECT player_id, action FROM identity_events WHERE match_id = ?", (match_id,)).fetchall()
     assert len(audits) == len({(row["player_id"], row["action"]) for row in audits})
+
+
+def test_event_corrections_persist_hold_and_apply(postgres_url):
+    db, ingest = backend(postgres_url)
+    club = db.get_or_create_club("Beta FC")
+    match_id = ingest.import_file(club, "J1.html", scenario_basic()).match_id
+    assert match_id is not None
+    seen = ingest.review(match_id)["fingerprint"]
+    ingest.add_correction(match_id, seen, None,
+                          build_event("substitution", period=2, minute=80, out_name="Beta Dois", in_name="Beta Nunca"))
+
+    def bench():
+        return {p["display_name"]: p["minutes"] for p in db.participations(match_id)}["Beta Nunca"]
+
+    db, ingest = backend(postgres_url)
+    assert bench() == 13 and db.matches(club)[0]["has_corrections"]
+    out = ingest.import_file(club, "J1.html", scenario_basic().replace(b"35&#39;", b"36&#39;"))
+    assert "rever" in out.message and bench() == 0
+    ingest.apply_held(match_id)
+    assert bench() == 13
+    ingest.discard_corrections(match_id)
+    assert bench() == 0 and not db.matches(club)[0]["has_corrections"]
 
 
 def test_migration_state_is_not_exposed_to_runtime_role(postgres_url):

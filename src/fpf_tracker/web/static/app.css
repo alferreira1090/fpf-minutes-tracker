@@ -36,6 +36,9 @@ button.ghost,.btn.ghost{background:transparent;color:var(--teal);border:1px soli
 button:hover,.btn:hover{filter:brightness(1.08);text-decoration:none}
 input[type=text],input[type=number],input[type=email],select{font:inherit;background:var(--navy);color:var(--cream);border:1px solid var(--line);border-radius:7px;padding:.5rem .65rem}
 fieldset{border:1px solid var(--line);border-radius:7px;margin:.8rem 0;padding:.6rem .8rem}
+details{margin:.6rem 0} summary{cursor:pointer;color:var(--teal)}
+details>.event,details>form,details details{margin-left:1rem} .event{padding:.4rem 0;border-bottom:1px solid var(--line)}
+.banner form.inline{display:inline-flex;margin:.4rem .4rem 0 0}
 legend{font-size:.82rem;color:var(--muted);padding:0 .3rem}
 section.card{margin-top:1rem}
 input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--teal);outline-offset:2px}

@@ -20,7 +20,22 @@ fpf-tracker                      # http://127.0.0.1:8000  (API docs: /api/docs)
 
 1. Create a club (name as it appears on the FPF site, e.g. `Fc Famalicão`).
 2. *Carregar jogos*: drop one or many saved FPF pages. Re-uploading the same match updates it (matched by FPF match id).
-3. Open the league views, *Resumo global*, *Jogos* (per-match audit and duration correction) and *Identidades*.
+3. Open the league views, *Resumo global*, *Jogos* (per-match audit, duration and event corrections) and *Identidades*.
+
+### Correcting a wrong report
+
+Open the match from *Jogos* and go to **Correções**. The uploaded report is never changed; every correction is listed
+next to what the report says and can be removed.
+
+- **Corrigir um evento da ficha**: change a substitution, card or scorer, or cancel a substitution or card.
+- **Acrescentar um evento**: add a substitution (the player coming on may be left unrecorded, which leaves the match
+  unreconciled), a goal (only up to the published score; minute optional) or a card.
+- Minutes are entered as the report writes them, with the half. A substitution at 40' or 45' of the first half counts
+  as half-time, as for report events.
+
+A correction that does not fit the match is rejected with the reason. Uploading the same match again keeps the
+corrections. If the report's squads, events or score changed, they are **not applied** and the match shows *correções
+por rever*: choose **Aplicar à ficha atual** or **Descartar todas**. Members see the resulting statistics only.
 
 Environment: `FPF_DATA_DIR` (default `data`), `FPF_HOST` (default `127.0.0.1`), `FPF_PORT` (default `8000`).
 Try it without real data: `python scripts/seed_demo.py data-demo && FPF_DATA_DIR=data-demo fpf-tracker`.
@@ -153,6 +168,10 @@ without an invitation is refused, and the owner reaches **Gerir membros** throug
 real address: the email was delivered (not to the Gmail inbox view at first), and after setting a password the member
 saw only the assigned club. Production held one club then, so isolation between clubs was verified on preview only.
 
+Match corrections (migration `004`, preview and production) run on admin deployment
+`dpl_HSucz76y2ar4D6idsAg5uXoCdNYJ`. Its predecessor `dpl_2tbom8qGCs3WvMTzrL1vaNg1SeNi` works with the migrated
+database but ignores corrections when it recalculates a match.
+
 Rollback: pause `fpf-minutes-members`, or set `fpf_viewer` to `NOLOGIN`. The admin deployment with member management
 is `dpl_DZGvQ68JJrYbZKaqFAzaE7sWTrse`; `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T` predates it and remains compatible with the
 migrated database.
@@ -197,6 +216,7 @@ scripts/      seed_demo.py (synthetic demo data)
 
 ## Known limits (v0.1)
 
-- No app-managed accounts or roles. No Excel export. Identity merges cannot be edited by hand yet.
+- No Excel export. Identity merges cannot be edited by hand yet.
+- Corrections cannot edit squads or choose between two same-named players in one squad.
 - The FPF player id taken from the lineup photo URL is assumed stable across matches; the *Identidades* page lists every
   merge made by name only, and every homonym, so this can be checked against real data.

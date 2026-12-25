@@ -16,6 +16,7 @@ from ..services.ingest import IngestService
 from ..storage.db import Database
 from ..storage.sources import DirectoryReportStore, ReportStore
 from .dashboard import DashboardStats, dashboard_router, need_club
+from .match_corrections import correction_view, match_corrections_router
 
 HERE = Path(__file__).parent
 MAX_FILES = 50
@@ -50,6 +51,8 @@ WARNING_TITLES = {
     "multiple_goals_one_event": "Vários golos num evento",
     "goal_without_score": "Golo sem marcador",
     "odd_nominal_duration": "Duração ímpar",
+    "scorer_off_pitch": "Marcador não estava em campo",
+    "corrections_held": "Correções por rever",
 }
 
 
@@ -170,7 +173,10 @@ def create_app(data_dir: str | Path | None = None, *, db: Database | None = None
     @app.get("/matches/{match_id}", response_class=HTMLResponse)
     def match_page(request: Request, match_id: int, error: str = ""):
         m, parts = match_ctx(match_id)
-        return render(request, "match.html", club=need_club(db, m["club_id"]), leagues=db.leagues(m["club_id"]), m=m, parts=parts, error=error)
+        return render(request, "match.html", club=need_club(db, m["club_id"]), leagues=db.leagues(m["club_id"]), m=m, parts=parts, error=error,
+                      c=correction_view(ingest.review(match_id), m["side"]))
+
+    app.include_router(match_corrections_router(ingest))
 
     @app.post("/matches/{match_id}/duration")
     def correct(match_id: int, nominal: int = Form(...), s1: int = Form(0), s2: int = Form(0)):

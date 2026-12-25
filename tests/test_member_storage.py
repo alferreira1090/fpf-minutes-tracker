@@ -25,7 +25,12 @@ def _migrate_existing(owner_url, admin_role):
     cid = db.get_or_create_club("Beta FC")
     outcome = IngestService(db, PostgresReportStore()).import_file(cid, "synthetic.html", scenario_basic())
     assert outcome.status == "imported"
-    return PostgresDatabase(make_conninfo(owner_url, user=admin_role)), cid, db.matches(cid)
+    return PostgresDatabase(make_conninfo(owner_url, user=admin_role)), cid, _match_rows(db)
+
+
+def _match_rows(db):
+    with db.connect() as c:   # raw rows: repository queries expect the newest schema
+        return c.execute("SELECT * FROM public.matches ORDER BY id").fetchall()
 
 
 def test_member_migration_preserves_existing_matches_and_limits_direct_sql(member_database):
@@ -33,11 +38,12 @@ def test_member_migration_preserves_existing_matches_and_limits_direct_sql(membe
     admin_db, cid, matches = _migrate_existing(owner_url, admin_role)
     migrate(owner_url, admin_role, member_role=member_role)
     migrate(owner_url, admin_role, member_role=member_role)
-    assert admin_db.matches(cid) == matches
+    assert _match_rows(admin_db) == matches
     member_url = make_conninfo(owner_url, user=member_role)
     denied = [
         "SELECT data FROM public.reports", "SELECT * FROM public.identity_events",
         "SELECT * FROM public.upload_batches", "SELECT * FROM public.matches",
+        "SELECT * FROM public.match_corrections",
         "UPDATE public.matches SET s2=5", "DELETE FROM fpf_member.club_grants",
         "UPDATE fpf_member.memberships SET status='active'", "SELECT * FROM fpf_member.sessions",
         "CREATE TABLE public.extra (id bigint)", "SET ROLE " + admin_role,

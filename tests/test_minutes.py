@@ -36,6 +36,21 @@ def test_hand_checked_scenario_sums_to_11_times_T():
     assert p["Beta Reserva16"].status == SUB_USED
 
 
+def test_goal_by_a_player_off_the_pitch_is_kept_but_warned():
+    comp = compute_match(page(score="4 - 0", second=[
+        ("goal", "60'", "1 - 0", "Casa B01"),      # enters at 69'
+        ("goal", "65'", "2 - 0", "Casa B02"),      # never plays
+        ("sub", "69'", "Casa B01", "Casa S03"),
+        ("goal", "69'", "3 - 0", "Casa S03"),      # the minute he leaves
+        ("goal", "69'", "4 - 0", "Casa B01"),      # the minute he enters
+    ]), "home")
+    p = by_name(comp)
+    assert (p["Casa B01"].goals, p["Casa B02"].goals, p["Casa S03"].goals) == (2, 1, 1)
+    bench_scorer, unused_scorer = [w.message for w in comp.warnings if w.code == "scorer_off_pitch"]
+    assert "Casa B01" in bench_scorer and "60'" in bench_scorer
+    assert "Casa B02" in unused_scorer and "65'" in unused_scorer
+
+
 def test_penalty_goals_are_credited_and_unknown_markers_still_warn():
     comp = compute_match(page(score="3 - 0", first=[
         ("goal", "10'", "1 - 0", "Casa S09 (p)"),

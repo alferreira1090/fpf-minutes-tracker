@@ -61,6 +61,8 @@
 {% endfor %}
 </tbody></table></div>
 
+{% include "match_corrections.html" %}
+
 <h2>Avisos ({{ m.warnings|length }})</h2>
 {% if m.warnings %}
 <ul class="warns">

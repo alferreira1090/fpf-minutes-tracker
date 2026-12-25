@@ -22,6 +22,82 @@ def upload(client, cid, *pages, league=""):
     return client.post(f"/clubs/{cid}/upload", files=files, data={"league_label": league})
 
 
+def _match_page(client, match_id):
+    doc = html.fromstring(client.get(f"/matches/{match_id}").text)
+    return doc, doc.xpath("//input[@name='seen']/@value")[0]
+
+
+def _cell(client, match_id, name, column):
+    rows = html.fromstring(client.get(f"/matches/{match_id}").text).xpath("//table[@data-sortable]//tbody/tr")
+    return next(r[column].text_content().strip() for r in rows if r[1].text_content().strip() == name)
+
+
+def test_owner_corrects_a_match_from_its_page_and_removes_the_correction(client):
+    cid = make_club(client)
+    upload(client, cid, scenario_basic())
+    match_id = client.app.state.db.matches(cid)[0]["id"]
+    doc, seen = _match_page(client, match_id)
+    events = " ".join(e.text_content() for e in doc.xpath("//div[@class='event']"))
+    assert "entra Beta Reserva16, sai Beta Quinze" in events and "Alfa Suplente07" not in events
+    assert "Golo: Beta Quinze" in events and "Alfa Jogador05" not in events
+
+    url = f"/matches/{match_id}/corrections"
+    done = client.post(url, data={"seen": seen, "kind": "substitution", "period": "2", "minute": "80",
+                                  "out_name": "Beta Dois", "in_name": "Beta Nunca"}, follow_redirects=False)
+    assert done.status_code == 303 and "error" not in done.headers["location"]
+    assert _cell(client, match_id, "Beta Nunca", 5) == "13"
+    assert "corrigido" in client.get(f"/clubs/{cid}/matches").text
+
+    bad = client.post(url, data={"seen": seen, "kind": "substitution", "period": "2", "minute": "85", "out_name": "Beta Dois"})
+    assert "Correção rejeitada" in bad.text and "não estava em campo" in bad.text
+
+    doc, _ = _match_page(client, match_id)
+    delete = doc.xpath("//form[contains(@action,'/delete')]/@action")[0]
+    client.post(delete)
+    assert _cell(client, match_id, "Beta Nunca", 5) == "0"
+    assert "Sem correções" in client.get(f"/matches/{match_id}").text
+
+
+def test_goal_and_card_forms_post_back_report_events(client):
+    cid = make_club(client)
+    upload(client, cid, scenario_basic())
+    match_id = client.app.state.db.matches(cid)[0]["id"]
+    doc, seen = _match_page(client, match_id)
+    goal = next(e for e in doc.xpath("//div[@class='event']") if "Golo: Beta Nove" in e.text_content())
+    target = goal.xpath(".//input[@name='target']/@value")[0]
+    url = f"/matches/{match_id}/corrections"
+    client.post(url, data={"seen": seen, "kind": "goal", "target": target, "player": "Beta Dois"})
+    client.post(url, data={"seen": seen, "kind": "yellow", "player": "Beta Tres", "period": "2", "minute": "", "added": ""})
+    assert (_cell(client, match_id, "Beta Dois", 6), _cell(client, match_id, "Beta Nove", 6),
+            _cell(client, match_id, "Beta Tres", 8)) == ("1", "0", "1")
+    page = client.get(f"/matches/{match_id}").text
+    assert "Golo: Beta Nove (1.ª parte, 30&#39;)" in page and "minuto desconhecido" in page
+
+
+def test_held_corrections_are_shown_and_player_names_stay_escaped(client):
+    name = 'Beta <img src=x onerror="a">'
+    escaped = 'Beta &lt;img src=x onerror=&#34;a&#34;&gt;'
+    cid = make_club(client)
+
+    def page(minute):
+        return build_page(home="Beta FC", away="Alfa", home_starters=[("1", name, 1)], away_starters=[("1", "A Um", 2)],
+                          second_events=[("yellow", minute, name)])
+
+    upload(client, cid, page("50'"))
+    match_id = client.app.state.db.matches(cid)[0]["id"]
+    _, seen = _match_page(client, match_id)
+    client.post(f"/matches/{match_id}/corrections", data={"seen": seen, "kind": "remove", "target": "0"})
+    assert escaped in client.get(f"/matches/{match_id}").text and name not in client.get(f"/matches/{match_id}").text
+    assert "correções por rever" in upload(client, cid, page("51'")).text.lower()
+    held = client.get(f"/matches/{match_id}").text
+    assert "Aplicar à ficha atual" in held and name not in held
+    assert "correções por rever" in client.get(f"/clubs/{cid}/matches").text
+    failed = client.post(f"/matches/{match_id}/corrections/apply")
+    assert "Correção rejeitada" in failed.text
+    client.post(f"/matches/{match_id}/corrections/discard")
+    assert "Aplicar à ficha atual" not in client.get(f"/matches/{match_id}").text
+
+
 def test_empty_state_and_navigation(client):
     assert "Ainda não há clubes" in client.get("/").text
     cid = make_club(client)

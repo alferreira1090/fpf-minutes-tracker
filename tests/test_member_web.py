@@ -39,6 +39,15 @@ def seed_member(owner, runtime, club, token):
     return member
 
 
+def test_member_application_has_no_correction_routes():
+    from fpf_tracker.web.app import create_member_app
+
+    with TestClient(create_member_app(lambda request: None)) as client:
+        assert client.get("/matches/1").status_code == 404
+        for path in ("", "/apply", "/discard", "/abc/delete"):
+            assert client.post(f"/matches/1/corrections{path}", data={}).status_code == 404
+
+
 def test_member_dashboard_matches_owner_without_exposing_other_clubs(monkeypatch, member_urls):
     admin_db, member_db = map(PostgresDatabase, member_urls)
     owner, runtime = MemberStorage(admin_db), MemberStorage(member_db)

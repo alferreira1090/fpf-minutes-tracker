@@ -111,24 +111,35 @@ def _published_duration(parsed: ParsedMatch, warnings: list[Warn]) -> Duration:
     return Duration(n, s1, s2)
 
 
-def _elapsed(ev: Event, d: Duration, warnings: list[Warn]) -> int:
+def _stamp(ev: Event) -> str:
+    return f"{ev.base}'" + (f" + {ev.added}'" if ev.added else "")
+
+
+def _elapsed(ev: Event, d: Duration, warnings: list[Warn]) -> int | None:
+    if ev.base is None:
+        return None
     if ev.period == 1:
         e = ev.base + ev.added
         if ev.type == "substitution" and ev.base == d.half and ev.added == 0 and d.s1 > 0:
-            warnings.append(Warn(
-                "halftime_substitution_ambiguous",
-                f"Substitution at {ev.base}' ({ev.in_name} for {ev.out_name}) may have happened before the "
-                f"{d.s1}' of first-half stoppage or at half-time; treated as half-time. Check manually."))
+            if not ev.corrected:   # the owner entered it knowing the rule
+                warnings.append(Warn(
+                    "halftime_substitution_ambiguous",
+                    f"Substitution at {ev.base}' ({ev.in_name} for {ev.out_name}) may have happened before the "
+                    f"{d.s1}' of first-half stoppage or at half-time; treated as half-time. Check manually."))
             return d.half + d.s1
         return e
     return ev.base + ev.added + d.s1
 
 
-def _check_bounds(ev: Event, e: int, d: Duration, strict: bool, warnings: list[Warn]) -> None:
+def _check_bounds(ev: Event, e: int | None, d: Duration, strict: bool, warnings: list[Warn]) -> None:
+    if e is None:
+        return
     lo, hi = (0, d.half + d.s1) if ev.period == 1 else (d.half + d.s1, d.total)
     if lo <= e <= hi:
         return
-    stamp = f"{ev.base}'" + (f" + {ev.added}'" if ev.added else "")
+    stamp = _stamp(ev)
+    if ev.corrected:
+        raise MatchDataError(f"O evento corrigido aos {stamp} fica fora do jogo (duração {d.total} min).")
     desc = f"{ev.type} at {stamp} ({ev.label or ev.in_name or ev.player})"
     if strict:
         raise MatchDataError(
@@ -176,6 +187,8 @@ def compute_match(
     score = (0, 0)
     goals_for = {"home": 0, "away": 0}
     dq_loss = 0
+    club_goals: list[tuple[PlayerResult, int, Event]] = []   # checked against playing intervals afterwards
+    added_goals = 0
 
     def holders(name: str, want_on_pitch: bool):
         k = norm(name)
@@ -192,6 +205,19 @@ def compute_match(
 
         if ev.type == "substitution":
             kin, kout = norm(ev.in_name or ""), norm(ev.out_name or "")
+            if ev.corrected:
+                t = teams[side]
+                if kout not in t.on:
+                    raise MatchDataError(f"{ev.out_name} não estava em campo aos {_stamp(ev)}.")
+                if ev.in_name and kin not in t.bench:
+                    raise MatchDataError(f"{ev.in_name} não estava no banco aos {_stamp(ev)}.")
+                p_out = t.on.pop(kout)
+                p_out.minute_out = e
+                t.gone[kout] = p_out
+                if ev.in_name:
+                    p_in = t.on[kin] = t.bench.pop(kin)
+                    p_in.status, p_in.minute_in = SUB_USED, e
+                continue
             valid = [(s, t) for s, t in teams.items() if kin in t.bench and kout in t.on]
             if len(valid) == 1:
                 s, t = valid[0]
@@ -206,6 +232,13 @@ def compute_match(
                 warnings.append(Warn("substitution_unmatched", f"Substitution {ev.in_name} for {ev.out_name} at {ev.base}' does not fit any squad state; not applied."))
 
         elif ev.type == "goal":
+            if ev.corrected and ev.running_score is None:   # a goal the report has no event for
+                p = teams[side].all[norm(ev.scorer)]
+                p.goals += 1
+                goals_for[side] += 1
+                added_goals += 1
+                club_goals.append((p, e, ev))
+                continue
             if ev.running_score is None:
                 warnings.append(Warn("goal_without_score", f"Goal at {ev.base}' has no running score; not counted."))
                 continue
@@ -218,6 +251,14 @@ def compute_match(
             goals_for[scoring] += max(dh, da)
             if max(dh, da) > 1:
                 warnings.append(Warn("multiple_goals_one_event", f"Score jumps by {max(dh, da)} at {ev.base}'; one scorer credited."))
+            if ev.corrected:
+                if scoring != side:
+                    raise MatchDataError("Só é possível corrigir golos do clube.")
+                if ev.scorer:
+                    p = teams[side].all[norm(ev.scorer)]
+                    p.goals += 1
+                    club_goals.append((p, e, ev))
+                continue
             k = norm(ev.scorer or "")
             opp = "away" if scoring == "home" else "home"
             in_scoring, in_other = k in teams[scoring].all, k in teams[opp].all
@@ -225,6 +266,8 @@ def compute_match(
                 if in_other:
                     warnings.append(Warn("homonym_goal", f"'{ev.scorer}' is in both squads; goal credited to the team whose score increased."))
                 teams[scoring].all[k].goals += 1
+                if scoring == side:
+                    club_goals.append((teams[side].all[k], e, ev))
             elif in_other:
                 teams[opp].all[k].own_goals += 1
                 warnings.append(Warn("own_goal", f"{ev.scorer} scored an own goal at {ev.base}'."))
@@ -232,7 +275,11 @@ def compute_match(
                 warnings.append(Warn("scorer_not_in_squad", f"Scorer '{ev.scorer}' is in neither squad."))
 
         elif ev.type in ("yellow", "double_yellow", "red"):
-            cands = holders(ev.player or "", want_on_pitch=True) or holders(ev.player or "", want_on_pitch=False)
+            if ev.corrected:
+                t = teams[side]
+                cands = [(side, t, t.all[norm(ev.player)])]
+            else:
+                cands = holders(ev.player or "", want_on_pitch=True) or holders(ev.player or "", want_on_pitch=False)
             if len(cands) != 1:
                 code = "ambiguous_card" if cands else "card_player_not_found"
                 warnings.append(Warn(code, f"{ev.type} for '{ev.player}' at {ev.base}' could not be attributed to one player."))
@@ -261,6 +308,15 @@ def compute_match(
         if p.red and p.minute_out is not None and p.minute_out < d.total and p.minute_in is not None:
             dq_loss += d.total - p.minute_out
 
+    for p, e, ev in club_goals:
+        out = p.minute_out if p.minute_out is not None else d.total
+        if p.minute_in is not None and (e is None or p.minute_in <= e <= out):
+            continue
+        when = f"at {_stamp(ev)}" if ev.base is not None else "(minute unknown)"
+        if ev.corrected and e is not None:
+            raise MatchDataError(f"{p.name} não estava em campo aos {_stamp(ev)}.")
+        warnings.append(Warn("scorer_off_pitch", f"{p.name} is credited with a goal {when} but was not on the pitch then."))
+
     actual = sum(p.minutes for p in mine.order)
     expected = 11 * d.total - dq_loss
     if actual != expected:
@@ -269,6 +325,9 @@ def compute_match(
     gf, ga = goals_for[side], goals_for[other]
     if parsed.score is not None:
         pub = parsed.score
+        published_for = pub[0] if side == "home" else pub[1]
+        if added_goals and gf > published_for:
+            raise MatchDataError(f"O resultado publicado só tem {published_for} golo(s) do clube; não é possível acrescentar mais.")
         if (side == "home" and (gf, ga) != pub) or (side == "away" and (ga, gf) != pub):
             warnings.append(Warn("score_mismatch", f"Goals from the timeline ({gf}–{ga} for/against) disagree with the published score {pub[0]}–{pub[1]}."))
     credited = sum(p.goals for p in mine.order)
