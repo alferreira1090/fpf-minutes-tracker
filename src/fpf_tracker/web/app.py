@@ -35,6 +35,7 @@ WARNING_TITLES = {
     "ambiguous_card": "Cartão ambíguo",
     "card_player_not_found": "Cartão sem jogador",
     "bench_dismissal": "Expulsão no banco",
+    "post_match_card": "Cartão depois do jogo",
     "minutes_mismatch": "Minutos não reconciliam",
     "extra_period_blocks": "Blocos de tempo a mais",
     "end_marker_format": "Formato do fim da 2.ª parte",

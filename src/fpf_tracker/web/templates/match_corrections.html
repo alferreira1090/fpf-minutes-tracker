@@ -64,7 +64,7 @@
           {{ player_select('player', 'Marcador', e.event.scorer, 'nenhum jogador do clube') }}
           <button type="submit">Guardar</button>
         {% endcall %}
-      {% else %}
+      {% elif not e.event.after_match %}
         {% call form('red' if e.type == 'red' else 'yellow', e.index) %}
           {{ player_select('player', 'Jogador', e.event.player) }}
           {{ time_fields(e.event.period, e.event.base, e.event.added, e.type == 'red') }}

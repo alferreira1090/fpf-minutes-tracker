@@ -108,6 +108,8 @@ def apply_corrections(parsed: ParsedMatch, side: str, corrections: list[Correcti
             raise MatchDataError("Indique o que aconteceu.")
         if c.target and c.event and _content(c.target) == _content(c.event):
             raise MatchDataError("Nada foi alterado em relação à ficha.")
+        if c.target and c.event and c.target.after_match:
+            raise MatchDataError("Um cartão mostrado depois do jogo só pode ser anulado.")
     claimed = claimed_events(parsed.events, corrections)
     if len(claimed) != sum(c.target is not None for c in corrections):
         raise MatchDataError("O evento da ficha já foi corrigido ou já não existe.")

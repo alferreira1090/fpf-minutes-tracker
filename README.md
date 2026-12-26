@@ -189,6 +189,10 @@ The overview that lists every player, most minutes first, runs on admin deployme
 and members deployment `dpl_FEnkmMToTVvxmLRrFCJ7DwiWVHTp`; the two playing-time design deployments above are its
 rollback targets.
 
+The post-match card fix (no migration) runs on admin deployment `dpl_BWj4JCD2hKkTUJqnLBY982wi9YxB` and members
+deployment `dpl_4iw78yrYBUb7cpvfD79BUKRouR7f`; the two overview deployments above are its rollback targets. Stored
+matches keep their figures until their report is uploaded again.
+
 Rollback: pause `fpf-minutes-members`, or set `fpf_viewer` to `NOLOGIN`. The admin deployment with member management
 is `dpl_DZGvQ68JJrYbZKaqFAzaE7sWTrse`; `dpl_GPueE85vGYaA1jTDbNh6Phm6za7T` predates it and remains compatible with the
 migrated database.

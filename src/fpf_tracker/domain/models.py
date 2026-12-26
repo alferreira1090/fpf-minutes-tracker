@@ -50,6 +50,7 @@ class Event:
     in_name: str | None = None
     out_name: str | None = None
     corrected: bool = False    # entered by the owner, see corrections.py
+    after_match: bool = False  # listed in the report's "Depois do Jogo" block
 
 
 @dataclass
@@ -57,6 +58,10 @@ class Period:
     title: str
     end_base: int | None
     end_added: int
+
+    @property
+    def after_match(self) -> bool:
+        return norm(self.title) == "depois do jogo"
 
 
 @dataclass

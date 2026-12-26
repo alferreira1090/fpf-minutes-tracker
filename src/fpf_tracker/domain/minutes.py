@@ -101,10 +101,11 @@ def _published_duration(parsed: ParsedMatch, warnings: list[Warn]) -> Duration:
         warnings.append(Warn("end_marker_format", f"Second-half end shown as {n + s2}'; read as {n}' + {s2}'."))
     if 2 * half != n:
         warnings.append(Warn("half_length_mismatch", f"First half ends at {half}' but nominal duration is {n}'; using {n}'."))
-    if len(ends) > 2:
+    timed = sum(not p.after_match for p in ends)
+    if timed > 2:
         warnings.append(Warn(
             "extra_period_blocks",
-            f"{len(ends)} timeline blocks found; blocks after the second are read as second-half time. "
+            f"{timed} timeline blocks found; blocks after the second are read as second-half time. "
             "Verify (the page may contain an erroneous extra-time block)."))
     if n % 2:
         warnings.append(Warn("odd_nominal_duration", f"Nominal duration {n}' is odd; half length rounded down."))
@@ -200,8 +201,11 @@ def compute_match(
         return out
 
     for ev in parsed.events:
-        e = _elapsed(ev, d, warnings)
-        _check_bounds(ev, e, d, strict, warnings)
+        after_match = ev.after_match and ev.type in ("yellow", "double_yellow", "red")
+        e = None
+        if not after_match:   # shown after the final whistle: it has no place on the match clock
+            e = _elapsed(ev, d, warnings)
+            _check_bounds(ev, e, d, strict, warnings)
 
         if ev.type == "substitution":
             kin, kout = norm(ev.in_name or ""), norm(ev.out_name or "")
@@ -284,18 +288,24 @@ def compute_match(
                 code = "ambiguous_card" if cands else "card_player_not_found"
                 warnings.append(Warn(code, f"{ev.type} for '{ev.player}' at {ev.base}' could not be attributed to one player."))
                 continue
-            _, t, p = cands[0]
+            s, t, p = cands[0]
             if ev.type in ("yellow", "double_yellow"):
                 p.yellows += 1
             if ev.type == "double_yellow":
                 warnings.append(Warn("double_yellow_semantics", f"Double-yellow icon for {p.name} at {ev.base}': counted as dismissal plus one recorded yellow. Verify."))
             if ev.type in ("red", "double_yellow"):
                 p.red = True
+            if after_match:
+                if s == side:
+                    warnings.append(Warn("post_match_card", f"{ev.type} for {p.name} was shown after the match; playing time is unaffected."))
+            elif ev.type in ("red", "double_yellow"):
                 k = norm(p.name)
                 if k in t.on:
                     t.on.pop(k)
                     p.minute_out = e
                     t.gone[k] = p
+                    if s == side and e is not None:
+                        dq_loss += max(0, d.total - e)
                 else:
                     warnings.append(Warn("bench_dismissal", f"{p.name} was dismissed from the bench at {ev.base}'."))
 
@@ -305,8 +315,6 @@ def compute_match(
     for p in mine.order:
         if p.minute_in is not None:
             p.minutes = max(0, (p.minute_out if p.minute_out is not None else d.total) - p.minute_in)
-        if p.red and p.minute_out is not None and p.minute_out < d.total and p.minute_in is not None:
-            dq_loss += d.total - p.minute_out
 
     for p, e, ev in club_goals:
         out = p.minute_out if p.minute_out is not None else d.total

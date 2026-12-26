@@ -74,6 +74,25 @@ def test_goal_and_card_forms_post_back_report_events(client):
     assert "Golo: Beta Nove (1.ª parte, 30&#39;)" in page and "minuto desconhecido" in page
 
 
+def test_post_match_card_can_only_be_removed(client):
+    cid = make_club(client)
+    page = build_page(home="Beta FC", away="Alfa", home_starters=[(str(i), f"Beta {i}", i) for i in range(1, 12)],
+                      away_starters=[("1", "A Um", 100)],
+                      extra_periods=[("Depois do Jogo", "90'", [("red", "0'", "Beta 3")])])
+    upload(client, cid, page)
+    match_id = client.app.state.db.matches(cid)[0]["id"]
+    text = client.get(f"/matches/{match_id}").text
+    assert "Cartão depois do jogo" in text and "depois do jogo" in text
+    assert "Guardar como vermelho" not in text.split("Acrescentar um evento")[0]
+    seen = _match_page(client, match_id)[1]
+    url = f"/matches/{match_id}/corrections"
+    refused = client.post(url, data={"seen": seen, "kind": "red", "target": "0", "player": "Beta 4",
+                                     "period": "2", "minute": "80"})
+    assert "só pode ser anulado" in refused.text
+    removed = client.post(url, data={"seen": seen, "kind": "remove", "target": "0"}).text
+    assert "Vermelho: Beta 3 (depois do jogo)" in removed and "Cartão depois do jogo" not in removed
+
+
 def test_held_corrections_are_shown_and_player_names_stay_escaped(client):
     name = 'Beta <img src=x onerror="a">'
     escaped = 'Beta &lt;img src=x onerror=&#34;a&#34;&gt;'

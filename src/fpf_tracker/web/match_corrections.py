@@ -12,6 +12,8 @@ from ..services.ingest import IngestService
 
 
 def _when(ev: Event) -> str:
+    if ev.after_match:
+        return "depois do jogo"
     if ev.base is None:
         return "minuto desconhecido"
     return f"{ev.period}.ª parte, {ev.base}'" + (f" + {ev.added}'" if ev.added else "")

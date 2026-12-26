@@ -150,7 +150,8 @@ def parse_fpf_html(data: bytes, source_name: str = "upload.html") -> ParsedMatch
                     "goal_icon_variant",
                     f"Icon '{icon}' treated as a goal; check penalty / own-goal attribution manually."))
             raw = _text(bottom[0])
-            ev = Event(period=pi, base=st[0], added=st[1], type=etype or "unknown", icon=icon, label=raw)
+            ev = Event(period=pi, base=st[0], added=st[1], type=etype or "unknown", icon=icon, label=raw,
+                       after_match=periods[-1].after_match)
             names = bottom[0].xpath(".//strong")
             if ev.type == "goal":
                 rs = re.search(r"(\d+)\s*-\s*(\d+)", raw)

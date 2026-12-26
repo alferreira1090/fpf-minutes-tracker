@@ -136,6 +136,28 @@ def test_extra_period_block_is_warned_and_not_treated_as_extra_time():
     assert comp.duration.total == 93 and any(w.code == "extra_period_blocks" for w in comp.warnings)
 
 
+def test_card_after_the_match_is_recorded_without_costing_minutes():
+    pm = page(first_end="40'", second_end="80' + 4'", second=[("sub", "58'", "Fora B01", "Fora S03")],
+              extra_periods=[("Depois do Jogo", "80'", [("red", "0'", "Fora B01"), ("yellow", "0'", "Casa S02")])])
+    for override in (None, {"nominal": 80, "s1": 0, "s2": 2}):
+        comp = compute_match(pm, "away", override)
+        p = by_name(comp)["Fora B01"]
+        total = comp.duration.total
+        assert p.red and p.minutes == total - 58 and comp.dismissal_loss == 0
+        assert comp.actual_minutes == comp.expected_minutes == 11 * total
+        assert [w.message for w in comp.warnings if w.code == "post_match_card"] == [
+            "red for Fora B01 was shown after the match; playing time is unaffected."]
+        assert not {"event_outside_match", "extra_period_blocks", "bench_dismissal"} & {w.code for w in comp.warnings}
+
+
+def test_red_card_after_substitution_does_not_lower_expected_minutes():
+    comp = compute_match(page(second_end="90'", second=[("sub", "60'", "Fora B01", "Fora S03"),
+                                                        ("red", "70'", "Fora S03")]), "away")
+    p = by_name(comp)["Fora S03"]
+    assert p.red and p.minutes == 60
+    assert comp.dismissal_loss == 0 and comp.expected_minutes == comp.actual_minutes == 11 * 90
+
+
 def test_valid_duration_correction_recomputes_and_keeps_published_values():
     pm = page(first_end="40'", second_end="80'", second=[("sub", "70'", "Fora B01", "Fora S02")])
     pub = compute_match(pm, "away")

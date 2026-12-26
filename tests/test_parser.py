@@ -35,6 +35,15 @@ def test_fpf_id_from_live_and_saved_photo_addresses(photo, expected):
     assert parse_fpf_html(page).starters["home"][0].fpf_id == expected
 
 
+def test_only_the_after_match_block_marks_its_events():
+    pm = parse_fpf_html(build_page(home="A", away="B", home_starters=[("1", "A Um", 1)],
+                                   away_starters=[("1", "B Um", 2)], extra_periods=[
+        ("1&#170; parte prolongamento", "80'", [("yellow", "83'", "A Um")]),
+        ("Depois do Jogo", "80'", [("red", "0'", "B Um")]),
+    ]))
+    assert [(e.type, e.after_match) for e in pm.events] == [("yellow", False), ("red", True)]
+
+
 def test_period_end_markers_and_events():
     pm = parse_fpf_html(scenario_basic())
     assert [(p.end_base, p.end_added) for p in pm.periods] == [(45, 0), (90, 3)]
